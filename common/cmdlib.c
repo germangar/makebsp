@@ -1668,9 +1668,8 @@ void QCopyFile(const char *from, const char *to)
 void Sys_ListFiles(const char *directory, const char *extension,
                    void (*callback)(const char *filename))
 {
-    char search[MAX_OS_PATH];
-
 #ifdef _WIN32
+    char search[MAX_OS_PATH];
     struct _finddata_t fileinfo;
     intptr_t handle;
 
@@ -1700,7 +1699,12 @@ void Sys_ListFiles(const char *directory, const char *extension,
     int nameLen;
     int extLen;
 
-    extLen = strlen(extension);
+    // Callers pass a wildcard pattern such as "*.shader"; compare against the
+    // literal suffix only, otherwise the length includes the '*' and no file
+    // can ever match.
+    const char *suffix = strchr(extension, '*');
+    suffix = suffix ? suffix + 1 : extension;
+    extLen = strlen(suffix);
 
     dir = opendir(directory);
     if (!dir)

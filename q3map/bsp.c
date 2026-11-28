@@ -23,8 +23,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "font_baker.h"
 #include "../shared/json_parser.h"
 
-#ifdef _WIN32
 #include "../libs/pakstuff.h"
+#ifdef _WIN32
 extern HWND hwndOut;
 #endif
 
@@ -932,10 +932,7 @@ int main(int argc, char **argv)
 
     // Configure the VFS package scanner for the profile's primary package
     // extension (".pk3" always remains enabled as fallback inside the scanner).
-    // Gated like the pakstuff.h include above: archive scanning is Windows-only.
-#ifdef _WIN32
     SetPakExtension(game->pakExtension);
-#endif
 
     // Pre-scan CLI for VFS path construction
     const char *cliPakPaths[MAX_VFS_PATHS];
@@ -1028,13 +1025,11 @@ int main(int argc, char **argv)
         }
         if (!Q_stricmp(argv[i], "-heightmap")) {
             if (i + 1 < argc) {
-#ifdef _WIN32
                 {
                     int p;
                     for (p = 0; p < numVFSPaths; p++)
                         InitPakFile(vfsPaths[p], NULL);
                 }
-#endif
                 ProcessHeightmap(argv[i + 1], argc - (i + 2), argv + (i + 2));
                 Broadcast_Shutdown();
                 return 0;
@@ -1430,13 +1425,11 @@ int main(int argc, char **argv)
         _printf("writedir: %s\n", writedir);
     }
 
-#ifdef _WIN32
     {
         int p;
         for (p = 0; p < numVFSPaths; p++)
             InitPakFile(vfsPaths[p], NULL);
     }
-#endif
 
     strcpy(source, ExpandArg(argv[i]));
     StripExtension(source);
