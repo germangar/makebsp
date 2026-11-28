@@ -23,6 +23,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../common/cmdlib.h"
 #include "light.h"
 #include "radiosity.h"
+#include "rr2.h"
 #include "../shared/json_parser.h"
 
 #include <string.h>
@@ -39,6 +40,7 @@ extern tonemap_t tonemapMode;
 qboolean g_fast = qfalse;
 
 qboolean directonly = qfalse;
+qboolean rr2Enabled = qtrue;
 
 /*
 ====================
@@ -426,6 +428,24 @@ int main(int argc, char **argv) {
 
     _printf("\n----- Lighting (Ag Build v1.1) ----\n");
 
+    if (argc == 3 && !strcmp(argv[1], "-rr2"))
+    {
+        if (strcmp(argv[2], "0") && strcmp(argv[2], "1"))
+            Error("-rr2 requires 0 or 1");
+
+        rr2Enabled = !strcmp(argv[2], "1") ? qtrue : qfalse;
+        if (!rr2Enabled)
+        {
+            _printf("RadeonRays 2.0 disabled.\n");
+            Broadcast_Shutdown();
+            return 0;
+        }
+
+        qboolean rr2Ready = RR2_Init();
+        Broadcast_Shutdown();
+        return rr2Ready ? 0 : 1;
+    }
+
     verbose = qfalse;
     areaScale = 1.0f;
     directScale = 1.0f;
@@ -530,8 +550,22 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "-tempname")) {
             i++;
         } else if (!strcmp(argv[i], "-opencl")) {
-            openclEnabled = atoi(argv[++i]) ? qtrue : qfalse;
+            if (i + 1 >= argc)
+                Error("-opencl requires 0 or 1");
+            const char *value = argv[++i];
+            if (strcmp(value, "0") && strcmp(value, "1"))
+                Error("-opencl must be 0 or 1 (got %s)", value);
+            openclEnabled = !strcmp(value, "1") ? qtrue : qfalse;
             _printf("OpenCL %s\n", openclEnabled ? "enabled" : "disabled");
+        } else if (!strcmp(argv[i], "-rr2")) {
+            if (i + 1 >= argc)
+                Error("-rr2 requires 0 or 1");
+            const char *value = argv[++i];
+            if (strcmp(value, "0") && strcmp(value, "1"))
+                Error("-rr2 must be 0 or 1 (got %s)", value);
+            rr2Enabled = !strcmp(value, "1") ? qtrue : qfalse;
+            _printf("RadeonRays 2.0 %s (initialization only; lighting remains on Embree)\n",
+                    rr2Enabled ? "enabled" : "disabled");
         } else if (!strcmp(argv[i], "-v")) {
             _printf("verbose = true\n");
             verbose = qtrue;
@@ -902,6 +936,7 @@ int main(int argc, char **argv) {
                 "Switches:\n"
                 "   v              = verbose output\n"
                 "   opencl <0|1>   = enable (1, default) or disable (0) GPU acceleration\n"
+                "   rr2 <0|1>      = enable (1, default) or disable (0) RadeonRays 2.0\n"
                 "   threads <X>    = set number of threads to X\n"
                 "   area <V>       = set the area light scale to V\n"
                 "   -nodirect      = skip direct lighting passes\n");
@@ -1007,6 +1042,18 @@ int main(int argc, char **argv) {
 
     if (openclEnabled) {
         InitOpenCL();
+    }
+
+    if (!openclEnabled || !useOpenCL)
+    {
+        if (rr2Enabled)
+            _printf("RadeonRays 2.0 disabled because OpenCL is unavailable.\n");
+        rr2Enabled = qfalse;
+    }
+    else if (rr2Enabled && !RR2_Init())
+    {
+        _printf("RadeonRays 2.0 initialization failed; disabling RR2 and continuing on Embree.\n");
+        rr2Enabled = qfalse;
     }
 
     // Fresh voxel cache every launch: stale surf_*.vxl from previous runs caused light artifacts.

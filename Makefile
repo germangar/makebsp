@@ -55,6 +55,7 @@ ifeq ($(RELEASE), 1)
 endif
 CFLAGS = $(BASE_CFLAGS) $(C_EXTRA_FLAGS)
 CXXFLAGS = $(BASE_CFLAGS) -Ilibs/MeshLib-Lite -Ilibs/MeshLib-Lite/MRMesh -Ilibs/MeshLib-Lite/MRPch -Ilibs/MeshLib-Lite/tbb -Ilibs/MeshLib-Lite/parallel_hashmap -Wno-class-memaccess
+RR2_BRIDGE_CXXFLAGS = $(CXXFLAGS) -std=c++14 -DRR_STATIC_LIBRARY=1 -DCALC_STATIC_LIBRARY=1 -Ilibs/radeonrays/RadeonRays/include -Ilibs/radeonrays/Calc/inc
 Q3MAP_LDFLAGS = $(BASE_LDFLAGS) -lz
 Q3LIGHT_LDFLAGS = $(BASE_LDFLAGS)
 
@@ -191,7 +192,8 @@ Q3MAP_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$
 Q3LIGHT_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$(SHARED_DIR)/%.c=$(OBJ_DIR)/shared/light_%.o) $(Q3LIGHT_SRC:$(Q3LIGHT_DIR)/%.c=$(OBJ_DIR)/q3light/%.o) $(PAK_SRC:libs/pak/%.cpp=$(OBJ_DIR)/pak/%.o)
 
 # Object files for LIGHT
-LIGHT_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$(SHARED_DIR)/%.c=$(OBJ_DIR)/shared/light_%.o) $(Q3LIGHT_SRC:light/%.c=$(OBJ_DIR)/light/%.o) $(PAK_SRC:libs/pak/%.cpp=$(OBJ_DIR)/pak/%.o)
+RR2_BRIDGE_OBJ = $(OBJ_DIR)/light/rr2.o
+LIGHT_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$(SHARED_DIR)/%.c=$(OBJ_DIR)/shared/light_%.o) $(Q3LIGHT_SRC:light/%.c=$(OBJ_DIR)/light/%.o) $(PAK_SRC:libs/pak/%.cpp=$(OBJ_DIR)/pak/%.o) $(RR2_BRIDGE_OBJ)
 
 # Object files for MeshLib-Lite (persistent)
 ML_LITE_OBJ = $(ML_LITE_CORE_SRC:libs/MeshLib-Lite/MRMesh/%.cpp=$(OBJ_ML_DIR)/MRMesh/%.o) $(ML_C_SRC:libs/MeshLib-Lite/MRMeshC/%.cpp=$(OBJ_ML_DIR)/MRMeshC/%.o)
@@ -251,6 +253,10 @@ $(OBJ_DIR)/q3map/%.o: $(Q3MAP_DIR)/%.c
 $(OBJ_DIR)/light/%.o: $(Q3LIGHT_DIR)/%.c
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DLIGHT_TOOL -c $< -o $@
+
+$(OBJ_DIR)/light/%.o: $(Q3LIGHT_DIR)/%.cpp
+	mkdir -p $(dir $@)
+	$(CXX) $(RR2_BRIDGE_CXXFLAGS) -DLIGHT_TOOL -c $< -o $@
 
 $(OBJ_DIR)/shared/q3map_%.o: $(SHARED_DIR)/%.c
 	mkdir -p $(dir $@)
