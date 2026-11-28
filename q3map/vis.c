@@ -25,9 +25,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../shared/globals.h"
 #include "../common/threads.h"
 #include "stdlib.h"
-#ifdef _WIN32
 #include "../libs/pakstuff.h"
-#endif
 
 #define VIS_HEADER_SIZE 8
 
@@ -1404,13 +1402,11 @@ int VisMain(int argc, char **argv)
         _printf("writedir: %s\n", writedir);
     }
 
-#ifdef _WIN32
     {
         int p;
         for (p = 0; p < numVFSPaths; p++)
             InitPakFile(vfsPaths[p], NULL);
     }
-#endif
 
     // load the bsp
     snprintf(name, sizeof(name), "%s%s", inbase, ExpandArg(argv[i]));

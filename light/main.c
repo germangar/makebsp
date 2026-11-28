@@ -28,9 +28,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include <string.h>
 
-#ifdef _WIN32
 #include "../libs/pakstuff.h"
-#endif
 
 extern qboolean nodirect;
 extern qboolean noambient;
@@ -1007,13 +1005,11 @@ int main(int argc, char **argv) {
         _printf("writedir: %s\n", writedir);
     }
 
-#ifdef _WIN32
     {
         int p;
         for (p = 0; p < numVFSPaths; p++)
             InitPakFile(vfsPaths[p], NULL);
     }
-#endif
 
     strcpy(source, ExpandArg(argv[i]));
     StripExtension(source);
