@@ -616,6 +616,31 @@ void BSP_AllocateForWrite(void)
     }
 }
 
+static int drawIndexesCapacity = 0;
+
+void EnsureDrawIndexesCapacity(int required)
+{
+    if (drawIndexesCapacity == 0)
+        drawIndexesCapacity = game->maxMapDrawIndexes;
+    if (required <= drawIndexesCapacity)
+        return;
+
+    int newCap = drawIndexesCapacity > 0 ? drawIndexesCapacity : 0x100000;
+    while (newCap < required)
+    {
+        if (newCap > INT_MAX / 2)
+            Error("EnsureDrawIndexesCapacity: capacity overflow (%d)", required);
+        newCap *= 2;
+    }
+
+    int *newBuf = realloc(drawIndexes, (size_t)newCap * sizeof(int));
+    if (!newBuf)
+        Error("EnsureDrawIndexesCapacity: out of memory (%d indexes)", newCap);
+
+    drawIndexes = newBuf;
+    drawIndexesCapacity = newCap;
+}
+
 /*
 =============
 CompactVisData

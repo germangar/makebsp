@@ -88,6 +88,7 @@ extern drawVert_t *drawVerts;
 
 extern int numDrawIndexes;
 extern int *drawIndexes;
+void EnsureDrawIndexesCapacity(int required);
 
 extern int numDrawSurfaces;
 extern dsurface_t *drawSurfaces;

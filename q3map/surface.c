@@ -1455,10 +1455,7 @@ static void SurfaceAsTriFan(dsurface_t *ds)
     VectorCopy((drawVerts + ds->firstVert)->normal, mid->normal);
 
     // fill in indices in trifan order
-    if (numDrawIndexes + ds->numVerts * 3 > game->maxMapDrawIndexes)
-    {
-        Error("MAX_MAP_DRAW_INDEXES (%d)", game->maxMapDrawIndexes);
-    }
+    EnsureDrawIndexesCapacity(numDrawIndexes + ds->numVerts * 3);
     ds->firstIndex = numDrawIndexes;
     ds->numIndexes = ds->numVerts * 3;
 
@@ -1551,10 +1548,7 @@ static void SurfaceAsTristrip(dsurface_t *ds)
     // a normal tristrip
     c_stripSurfaces++;
 
-    if (numDrawIndexes + ni > game->maxMapDrawIndexes)
-    {
-        Error("MAX_MAP_DRAW_INDEXES (%d)", game->maxMapDrawIndexes);
-    }
+    EnsureDrawIndexesCapacity(numDrawIndexes + ni);
     ds->firstIndex = numDrawIndexes;
     ds->numIndexes = ni;
 
@@ -1760,12 +1754,9 @@ void EmitPatchSurf(mapDrawSurface_t *ds)
         outv->color[0][3] = 255;
     }
 
+    EnsureDrawIndexesCapacity(numDrawIndexes + ds->numIndexes);
     for (j = 0; j < ds->numIndexes; j++)
     {
-        if (numDrawIndexes >= game->maxMapDrawIndexes)
-        {
-            Error("game->maxMapDrawIndexes");
-        }
         drawIndexes[numDrawIndexes] = ds->indexes[j];
         numDrawIndexes++;
     }
@@ -1936,12 +1927,9 @@ void EmitModelSurf(mapDrawSurface_t *ds)
         outv->color[0][3] = 255;
     }
 
+    EnsureDrawIndexesCapacity(numDrawIndexes + ds->numIndexes);
     for (j = 0; j < ds->numIndexes; j++)
     {
-        if (numDrawIndexes >= game->maxMapDrawIndexes)
-        {
-            Error("game->maxMapDrawIndexes");
-        }
         drawIndexes[numDrawIndexes] = ds->indexes[j];
         numDrawIndexes++;
     }
