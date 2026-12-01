@@ -4079,6 +4079,7 @@ void LightWorld(void)
     // Phase 5: extracted into PrintTicketSummary() so the post-radiosity
     // stage can print the same format.
     PrintTicketSummary("TraceLights");
+    PrintRR2StageSummary("TraceLights");
 
     // Phase 11: report optional supersample-cache usage, then release it
     // before radiosity/ambient allocate their large buffers.

@@ -659,7 +659,8 @@ These switches change the primary mode of the executable.
 - `-fast`: Drop quality for quick tests (disables edge chamfering in makebsp).
 - `-lowmem`: Enables memory-mapped file mode to reduce RAM usage on extremely large maps.
 - `-opencl <0|1>`: Enable (1) or disable (0) OpenCL GPU acceleration for supported passes.
-- `-rr2 <0|1>`: Global RadeonRays 2.0 lighting-backend toggle (default: `1`). Currently it only initializes RR2/OpenCL; lighting still uses the Embree path. RR2 is automatically disabled when OpenCL is disabled, unavailable, or RR2 initialization fails. `makelight -rr2 1` runs only the initialization check and exits without reading or writing a map.
+- `-rr2 <0|1>`: Global RadeonRays 2.0 lighting-backend toggle (default: `1`). Currently it only initializes RR2/OpenCL; lighting still uses the Embree path. RR2 is automatically disabled when OpenCL is disabled, unavailable, no GPU OpenCL device is selected, or RR2 initialization fails. `makelight -rr2 1` runs only the initialization check and exits without reading or writing a map.
+- `-rr2verify`: Experimental validation mode. Runs normal Embree lighting and mirrors every ticket batch through an RR2/OpenCL unified scene, comparing results per ticket. Writes the normal Embree BSP; no lighting behavior change.
 - `-embree_packet <1|4|8|16>`: Select the Embree CPU traversal packet width. `1` is the shipped scalar default and preserves bit parity; `4`, `8`, and `16` enable packet traversal for testing.
 - `-exportlightmaps`: Export a copy of the lightmaps as images for visual inspection (keeps internal BSP lightmaps if external mode is off).
 - `-externallightmaps`: Store lightmaps purely as external image files (zeroes out the internal BSP lump for engines like DarkPlaces/Xonotic).

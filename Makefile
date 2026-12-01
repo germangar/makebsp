@@ -55,7 +55,7 @@ ifeq ($(RELEASE), 1)
 endif
 CFLAGS = $(BASE_CFLAGS) $(C_EXTRA_FLAGS)
 CXXFLAGS = $(BASE_CFLAGS) -Ilibs/MeshLib-Lite -Ilibs/MeshLib-Lite/MRMesh -Ilibs/MeshLib-Lite/MRPch -Ilibs/MeshLib-Lite/tbb -Ilibs/MeshLib-Lite/parallel_hashmap -Wno-class-memaccess
-RR2_BRIDGE_CXXFLAGS = $(CXXFLAGS) -std=c++14 -DRR_STATIC_LIBRARY=1 -DCALC_STATIC_LIBRARY=1 -Ilibs/radeonrays/RadeonRays/include -Ilibs/radeonrays/Calc/inc
+RR2_BRIDGE_CXXFLAGS = $(CXXFLAGS) -std=c++14 -DRR_STATIC_LIBRARY=1 -DCALC_STATIC_LIBRARY=1 -DUSE_OPENCL=1 -Ilibs/radeonrays/RadeonRays/include -Ilibs/radeonrays/Calc/inc
 Q3MAP_LDFLAGS = $(BASE_LDFLAGS) -lz
 Q3LIGHT_LDFLAGS = $(BASE_LDFLAGS)
 
@@ -230,7 +230,7 @@ rr2-build:
 		-DOpenCL_INCLUDE_DIR="$(abspath libs/opencl/include)" $(RR2_OPENCL_LIBRARY) \
 		-DRR_USE_OPENCL=ON -DRR_USE_VULKAN=OFF -DRR_USE_EMBREE=OFF \
 		-DRR_NO_TESTS=ON -DRR_ENABLE_STATIC=ON -DRR_SHARED_CALC=OFF \
-		-DRR_EMBED_KERNELS=ON
+		-DRR_EMBED_KERNELS=ON -DRR_SAFE_MATH=ON
 	cmake --build $(RR2_BUILD_DIR) --config Release --target RadeonRays --parallel
 
 $(LIGHT_TARGET): $(LIGHT_OBJ) rr2-build

@@ -20,6 +20,7 @@ cl_platform_id g_clPlatform;
 cl_device_id   g_clDevice;
 cl_context     g_clContext;
 cl_command_queue g_clQueue;
+cl_device_type g_clDeviceType = 0;
 
 qboolean useOpenCL    = qfalse;
 qboolean openclEnabled = qtrue;
@@ -62,6 +63,9 @@ void InitOpenCL(void) {
 
     clGetDeviceInfo(g_clDevice, CL_DEVICE_NAME, sizeof(deviceName), deviceName, NULL);
     _printf("Device:   %s\n", deviceName);
+
+    clGetDeviceInfo(g_clDevice, CL_DEVICE_TYPE, sizeof(g_clDeviceType),
+                    &g_clDeviceType, NULL);
 
     g_clContext = clCreateContext(NULL, 1, &g_clDevice, NULL, NULL, &err);
     if (err != CL_SUCCESS) {

@@ -2286,6 +2286,7 @@ void LightMain(void)
     if (!ambientonly && !directonly) {
         PrintLightDigest("post-radiosity");
         PrintTicketSummary("post-radiosity");
+        PrintRR2StageSummary("post-radiosity");
     }
 
     if (!directonly && !radiosityonly) {
@@ -2300,6 +2301,7 @@ void LightMain(void)
     if (!directonly && !radiosityonly) {
         PrintLightDigest("post-ambient");
         PrintTicketSummary("post-ambient");
+        PrintRR2StageSummary("post-ambient");
     }
 
     free(surfaceWorkOrder);
@@ -2321,6 +2323,7 @@ void LightMain(void)
     // before the BSP write.
     PrintLightDigest("post-postprocess");
     PrintTicketSummary("post-postprocess");
+    PrintRR2StageSummary("post-postprocess");
 
     for (int i = 0; i < numDrawSurfaces; i++)
     {

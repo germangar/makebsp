@@ -118,11 +118,40 @@ extern GpuLightmapState g_gpuLM;
 
 void InitOpenCL(void);
 void ShutdownOpenCL(void);
+extern cl_device_type g_clDeviceType;
 cl_program BuildOpenCLProgram(const char *filename, const char *options);
 cl_program BuildOpenCLProgramWithCommon(const char *filename, const char *options);
 void GpuLightmapState_Upload(void);
 void GpuLightmapState_Download(void);
 void GpuLightmapState_Free(void);
+
+/*
+ * Phase 12 — RR2/OpenCL ticket dispatcher (studies/phase12_rr2_dispatcher_plan.md).
+ * Production dispatch stays compile-time disabled until Gate D.
+ */
+#ifndef RR2_ENABLE_DISPATCH
+#define RR2_ENABLE_DISPATCH 1
+#endif
+
+extern long long c_rr2UnifiedVertices;
+extern long long c_rr2UnifiedFaces;
+extern long long c_rr2Primitives;
+extern long long c_rr2EmptySceneSkips;
+extern long long c_rr2TicketsDispatched;
+extern long long c_rr2Passes;
+extern long long c_rr2Continuations;
+extern long long c_rr2MaxDepthReached;
+extern long long c_rr2OverflowFallbacks;
+extern long long c_rr2InvalidShapeIds;
+extern long long c_rr2InvalidPrimIds;
+extern long long c_rr2MismatchesPassSolid;
+extern long long c_rr2MismatchesFilter;
+extern long long c_rr2MismatchesHitFraction;
+extern long long c_rr2MismatchesHit;
+extern long long c_rr2QueryFailures;
+extern long long c_rr2SubNearFallbacks;
+void PrintRR2VerificationSummary(void);
+void PrintRR2StageSummary(const char *stageTag);
 
 #define SAMPLE_NUDGE 0.0625f
 #define SPOTLIGHT_SOFTNESS_RANGE 128.0f
@@ -487,6 +516,18 @@ typedef struct lightTicket_s {
 	contribution_t cont;           // completed by the finish stage
 	float          nearClip;       // Phase 5: custom ray range (<= 0 = standard)
 	float          farClip;        // Phase 5: custom ray range (<= 0 = standard)
+
+	/*
+	 * Phase 12 Gate C debug: per-ticket filter decision chain, written by the
+	 * Embree AlphaFilter and read by the RR2 verify dump. Behavior-neutral:
+	 * pure bookkeeping, never affects tracing or accumulation.
+	 */
+	int            dbgFilterCount;
+	int            dbgFilterGeom[4];
+	int            dbgFilterPrim[4];
+	float          dbgFilterU[4];
+	float          dbgFilterV[4];
+	float          dbgFilterAfter[4][3];
 } lightTicket_t;
 
 #define TICKET_BATCH 4096

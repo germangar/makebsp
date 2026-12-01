@@ -39,6 +39,7 @@ qboolean g_fast = qfalse;
 
 qboolean directonly = qfalse;
 qboolean rr2Enabled = qtrue;
+qboolean rr2VerifyActive = qfalse;
 
 /*
 ====================
@@ -564,6 +565,9 @@ int main(int argc, char **argv) {
             rr2Enabled = !strcmp(value, "1") ? qtrue : qfalse;
             _printf("RadeonRays 2.0 %s (initialization only; lighting remains on Embree)\n",
                     rr2Enabled ? "enabled" : "disabled");
+        } else if (!strcmp(argv[i], "-rr2verify")) {
+            rr2VerifyActive = qtrue;
+            _printf("RadeonRays 2.0 verification mode enabled\n");
         } else if (!strcmp(argv[i], "-v")) {
             _printf("verbose = true\n");
             verbose = qtrue;
@@ -1046,10 +1050,37 @@ int main(int argc, char **argv) {
             _printf("RadeonRays 2.0 disabled because OpenCL is unavailable.\n");
         rr2Enabled = qfalse;
     }
+    else if (rr2Enabled && !(g_clDeviceType & CL_DEVICE_TYPE_GPU))
+    {
+        /* Phase 12 4.2: RR2 requires a GPU OpenCL device; CPU OpenCL stays
+         * allowed for existing post-processing. */
+        if (rr2Enabled)
+            _printf("RadeonRays 2.0 disabled because no GPU OpenCL device was selected.\n");
+        rr2Enabled = qfalse;
+    }
     else if (rr2Enabled && !RR2_Init())
     {
         _printf("RadeonRays 2.0 initialization failed; disabling RR2 and continuing on Embree.\n");
         rr2Enabled = qfalse;
+    }
+
+    if (rr2VerifyActive || (RR2_ENABLE_DISPATCH && rr2Enabled))
+    {
+        if (rr2VerifyActive && !rr2Enabled)
+        {
+            Error("-rr2verify requires RR2 to be enabled; remove -rr2 0");
+        }
+        else if (!RR2_CreateSharedContext(g_clContext, g_clDevice, g_clQueue))
+        {
+            _printf("RadeonRays 2.0 shared context creation failed; RR2 disabled.\n");
+            rr2Enabled = qfalse;
+            rr2VerifyActive = qfalse;
+        }
+        else
+        {
+            _printf("RadeonRays 2.0 shared context ready (%s).\n",
+                    rr2VerifyActive ? "verification mode" : "production dispatch");
+        }
     }
 
     // Fresh voxel cache every launch: stale surf_*.vxl from previous runs caused light artifacts.
@@ -1064,6 +1095,11 @@ int main(int argc, char **argv) {
 
     // Call core lighting process
     LightMain();
+
+    if (rr2VerifyActive || c_rr2TicketsDispatched > 0)
+    {
+        PrintRR2VerificationSummary();
+    }
 
     DownConvertLightingData();
 
@@ -1095,6 +1131,9 @@ int main(int argc, char **argv) {
     int seconds = totalSeconds % 60;
     _printf("Total time elapsed: %02d:%02d:%02d\n", hours, minutes, seconds);
 
+    /* Phase 12 4.13: RR2 state must be destroyed before the shared OpenCL
+     * context is released. */
+    RR2_DestroyContext();
     ShutdownOpenCL();
     Broadcast_Shutdown();
     return 0;

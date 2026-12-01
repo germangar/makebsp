@@ -372,7 +372,14 @@ namespace Calc
         {
             std::string buildopts = options ? options : "";
 
-            buildopts.append(" -cl-mad-enable -cl-fast-relaxed-math -cl-std=CL1.2 -I . ");
+            /* Phase 12 Gate C: strict float math for RR2 kernels. The
+             * upstream options (-cl-mad-enable -cl-fast-relaxed-math) let the
+             * driver use reciprocal approximations and FMA contraction, which
+             * made RR2 hit distances diverge from Embree far beyond last-ulp.
+             * USE_SAFE_MATH selects the exact-divide branches in common.cl;
+             * -cl-fp32-correctly-rounded-divide-sqrt pins division accuracy.
+             * Applied to every runtime kernel compile site in this file. */
+            buildopts.append(" -cl-fp32-correctly-rounded-divide-sqrt -D USE_SAFE_MATH=1 -cl-std=CL1.2 -I . ");
 
             bool isamd = m_device.GetVendor().find("AMD") != std::string::npos ||
                 m_device.GetVendor().find("Advanced Micro Devices") != std::string::npos;
@@ -420,7 +427,7 @@ namespace Calc
         {
             std::string buildopts = options ? options : "";
 
-            buildopts.append(" -cl-mad-enable -cl-fast-relaxed-math -cl-std=CL1.2 -I . ");
+            buildopts.append(" -cl-fp32-correctly-rounded-divide-sqrt -D USE_SAFE_MATH=1 -cl-std=CL1.2 -I . ");
 
             bool isamd = m_device.GetVendor().find("AMD") != std::string::npos ||
                 m_device.GetVendor().find("Advanced Micro Devices") != std::string::npos;
@@ -582,7 +589,7 @@ namespace Calc
         {
             std::string buildopts = "";
             
-            buildopts.append(" -cl-mad-enable -cl-fast-relaxed-math -cl-std=CL1.2 -I . ");
+            buildopts.append(" -cl-fp32-correctly-rounded-divide-sqrt -D USE_SAFE_MATH=1 -cl-std=CL1.2 -I . ");
             
             bool isamd = context.GetDevice(0).GetVendor().find("AMD") != std::string::npos ||
             context.GetDevice(0).GetVendor().find("Advanced Micro Devices") != std::string::npos;
