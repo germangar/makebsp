@@ -221,10 +221,6 @@ static qboolean JSON_LoadGame_Internal(const char *filename, game_t *game, int d
         {
             game->maxMapDrawVerts = atoi(json_value_as_number(val)->number);
         }
-        else if (!Q_stricmp(key, "maxMapDrawIndexes") && val->type == json_type_number)
-        {
-            game->maxMapDrawIndexes = atoi(json_value_as_number(val)->number);
-        }
         else if (!Q_stricmp(key, "maxMapDrawSurfs") && val->type == json_type_number)
         {
             game->maxMapDrawSurfs = atoi(json_value_as_number(val)->number);
@@ -963,7 +959,6 @@ void JSON_ExportGame(const char *filename, game_t *game)
             "  \"maxSurfaceVerts\": %d,\n"
             "  \"maxSurfaceIndexes\": %d,\n"
             "  \"maxMapDrawVerts\": %d,\n"
-            "  \"maxMapDrawIndexes\": %d,\n"
             "  \"maxMapDrawSurfs\": %d,\n"
             "  \"maxMapPlanes\": %d,\n"
             "  \"maxMapNodes\": %d,\n"
@@ -1031,7 +1026,7 @@ void JSON_ExportGame(const char *filename, game_t *game)
             game->arg, game->rootDir, game->userDir ? game->userDir : "", game->gameDir, game->bspIdent, game->bspVersion,
             game->lumpCount, game->pakExtension[0] ? game->pakExtension : ".pk3", game->maxLMSurfaceVerts, game->maxSurfaceVerts,
             game->maxSurfaceIndexes, 
-            game->maxMapDrawVerts, game->maxMapDrawIndexes, game->maxMapDrawSurfs,
+            game->maxMapDrawVerts, game->maxMapDrawSurfs,
             game->maxMapPlanes, game->maxMapNodes, game->maxMapLeafs,
             game->maxMapBrushSides, game->maxMapLeafSurfaces, game->maxMapLeafBrushes,
             game->lightmapSize,

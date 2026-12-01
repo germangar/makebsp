@@ -12,7 +12,6 @@
   "maxSurfaceVerts": 999,
   "maxSurfaceIndexes": 6000,
   "maxMapDrawVerts": 1048576,
-  "maxMapDrawIndexes": 1048576,
   "maxMapDrawSurfs": 262144,
   "maxMapPlanes": 1048576,
   "maxMapNodes": 1048576,
