@@ -127,6 +127,7 @@ void UnparseEntities(void);
 
 void SetKeyValue(entity_t *ent, const char *key, const char *value);
 void RemoveKeyValue(entity_t *ent, const char *key);
+void AddEntityEpair(entity_t *ent, epair_t *e);
 qboolean KeyMatches(const char *keyInMap, const char *keyRequested);
 
 const char *ValueForEpair(epair_t *epairs, const char *key);

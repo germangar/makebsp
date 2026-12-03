@@ -1406,8 +1406,7 @@ qboolean ParseMapEntity(void)
         {
             // parse a key / value pair
             e = ParseEpair();
-            e->next = mapent->epairs;
-            mapent->epairs = e;
+            AddEntityEpair(mapent, e);
         }
     } while (1);
 

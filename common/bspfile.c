@@ -1094,6 +1094,85 @@ epair_t *ParseEpair(void)
 
 /*
 ================
+KeyAliasBase / KeyAliasRank
+
+A single leading '_' is an alias of the unprefixed key (e.g. "_color" and
+"color"). The prefixed spelling has priority. Double-underscore keys are
+internal and never alias.
+================
+*/
+static const char *KeyAliasBase(const char *key)
+{
+    if (key[0] == '_' && key[1] != '_')
+    {
+        return key + 1;
+    }
+    return key;
+}
+
+static int KeyAliasRank(const char *key)
+{
+    return (key[0] == '_' && key[1] != '_') ? 1 : 0;
+}
+
+static qboolean KeysAreAliases(const char *a, const char *b)
+{
+    return !Q_stricmp(KeyAliasBase(a), KeyAliasBase(b));
+}
+
+/*
+================
+AddEntityEpair
+
+Inserts a parsed epair, collapsing alias spellings into a single entry.
+The underscore-prefixed spelling wins; on equal rank the earlier entry is
+kept and the duplicate is discarded.
+================
+*/
+void AddEntityEpair(entity_t *ent, epair_t *e)
+{
+    epair_t *ep;
+    epair_t *prev = NULL;
+
+    for (ep = ent->epairs; ep; prev = ep, ep = ep->next)
+    {
+        if (KeysAreAliases(ep->key, e->key))
+        {
+            if (KeyAliasRank(e->key) > KeyAliasRank(ep->key))
+            {
+                // The prefixed spelling has priority: drop the clean entry and
+                // add the new one in its place (as a normal insertion).
+                if (prev)
+                {
+                    prev->next = ep->next;
+                }
+                else
+                {
+                    ent->epairs = ep->next;
+                }
+                free(ep->key);
+                free(ep->value);
+                free(ep);
+
+                e->next = ent->epairs;
+                ent->epairs = e;
+            }
+            else
+            {
+                free(e->key);
+                free(e->value);
+                free(e);
+            }
+            return;
+        }
+    }
+
+    e->next = ent->epairs;
+    ent->epairs = e;
+}
+
+/*
+================
 ParseEntity
 ================
 */
@@ -1129,9 +1208,27 @@ qboolean ParseEntity(void)
             break;
         }
         e = ParseEpair();
-        e->next = mapent->epairs;
-        mapent->epairs = e;
+        AddEntityEpair(mapent, e);
     } while (1);
+
+    // W2: the loop above prepends each epair, so the list is in reverse source
+    // order. UnparseEntities() walks forward, which made every light-stage run
+    // reverse all key order and flip the BSP hash run-to-run. Reverse the list
+    // back to source order so the entity lump (and its hash) is stable.
+    {
+        epair_t *prev = NULL;
+        epair_t *cur = mapent->epairs;
+        epair_t *next;
+
+        while (cur)
+        {
+            next = cur->next;
+            cur->next = prev;
+            prev = cur;
+            cur = next;
+        }
+        mapent->epairs = prev;
+    }
 
     return qtrue;
 }
@@ -1285,8 +1382,15 @@ void SetEpairValue(epair_t **epairs, const char *key, const char *value)
 
     for (ep = *epairs; ep; ep = ep->next)
     {
-        if (!strcmp(ep->key, key))
+        if (KeysAreAliases(ep->key, key))
         {
+            // Keep the surviving entry, upgrading it to the priority spelling
+            // when the write uses the prefixed form.
+            if (KeyAliasRank(key) > KeyAliasRank(ep->key))
+            {
+                free(ep->key);
+                ep->key = copystring(key);
+            }
             free(ep->value);
             ep->value = copystring(value);
             return;
@@ -1311,7 +1415,7 @@ void RemoveKeyValue(entity_t *ent, const char *key)
     prev = NULL;
     for (ep = ent->epairs; ep; prev = ep, ep = ep->next)
     {
-        if (!strcmp(ep->key, key))
+        if (KeysAreAliases(ep->key, key))
         {
             if (prev)
             {
@@ -1339,40 +1443,7 @@ Used to identify if keyInMap (from the map file) matches keyRequested (from the 
 */
 qboolean KeyMatches(const char *keyInMap, const char *keyRequested)
 {
-    // 1. Case-insensitive exact match
-    if (!Q_stricmp(keyInMap, keyRequested))
-    {
-        return qtrue;
-    }
-
-    // 2. Double underscore keys are internal/special, do not perform fallback
-    if (keyRequested[0] == '_' && keyRequested[1] == '_')
-    {
-        return qfalse;
-    }
-
-    // 3. Prefix fallback logic
-    if (keyRequested[0] == '_')
-    {
-        // Requested "_color", match if map has "color"
-        if (!Q_stricmp(keyInMap, keyRequested + 1))
-        {
-            return qtrue;
-        }
-    }
-    else
-    {
-        // Requested "color", match if map has "_color"
-        if (keyInMap[0] == '_' && keyInMap[1] != '_')
-        {
-            if (!Q_stricmp(keyInMap + 1, keyRequested))
-            {
-                return qtrue;
-            }
-        }
-    }
-
-    return qfalse;
+    return KeysAreAliases(keyInMap, keyRequested);
 }
 
 const char *ValueForEpair(epair_t *epairs, const char *key)
