@@ -651,6 +651,10 @@ void TraceAmbient(int num)
     tw = Q_Alloc(sizeof(traceWork_t));
     if (!tw) return;
     memset(tw, 0, sizeof(traceWork_t));
+    // W6: zeroed storage would make 0 look like a valid surface index. Every
+    // other trace stage uses -1 here (no self-ignore); ambient gathering has
+    // no single owning surface to ignore.
+    tw->ignoreSurface = -1;
 
     // Ticket wavefront (Phase 6): ONE batch per call (hoisted — the vertex +
     // texel passes make thousands of gather calls per surface). Freed at

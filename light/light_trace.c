@@ -296,7 +296,7 @@ it stands (blocks). Tints accumulate into filterOut (never NULL: the
 adapter passes the lane's ticket filter or a per-lane dummy).
 
 Every branch is the exact line-for-line translation of the scalar
-AlphaFilter body (including the W6 self-ignore quirk and the W7-class
+AlphaFilter body (including the self-ignore branch and the W7-class
 tint branches); the old `if (tw->trace)` guards translate to `if
 (filterOut)` — filterOut is always non-NULL from the adapter, matching
 every reachable old state.
