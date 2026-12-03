@@ -3383,15 +3383,32 @@ void TraceLights(int num)
 
     if (isDilated && use_upscale)
     {
+        // W9 (2026-12-03): fold = average of the block's hit sub-texels
+        // instead of the brightest one. The block mapping is exact
+        // (baseI = i*scale + gutter covers exactly that output texel's
+        // traced sub-samples), hits-only candidates keep the old
+        // max-fold's robustness against invalid samples, and a fully
+        // lit or fully dark block is unchanged. Visible difference is
+        // limited to mask/shadow edge blocks, which now take a
+        // coverage-weighted value instead of dilating the lit side by
+        // one texel.
         for (i = 0; i < ds->lightmapWidth; i++)
         {
             for (j = 0; j < ds->lightmapHeight; j++)
             {
-                float maxIntensity = -1.0f;
-                int bestX = -1, bestY = -1;
+                float invHits;
+                int hits = 0;
 
                 int baseI = i * scale + currentGutter;
                 int baseJ = j * scale + currentGutter;
+
+                VectorClear(color[i][j]);
+                if (deluxe)
+                {
+                    VectorClear(deluxe[i][j]);
+                    VectorClear(lmenergy[i][j]);
+                    VectorClear(normalArray[i][j]);
+                }
 
                 for (int sx = 0; sx < scale; sx++)
                 {
@@ -3403,36 +3420,40 @@ void TraceLights(int num)
                         {
                             continue;
                         }
-                        float intensity = color[i2][j2][0] + color[i2][j2][1] + color[i2][j2][2];
-                        if (intensity > maxIntensity)
+                        hits++;
+                        VectorAdd(color[i2][j2], color[i][j], color[i][j]);
+                        if (deluxe)
                         {
-                            maxIntensity = intensity;
-                            bestX = i2;
-                            bestY = j2;
+                            VectorAdd(deluxe[i2][j2], deluxe[i][j], deluxe[i][j]);
+                            VectorAdd(lmenergy[i2][j2], lmenergy[i][j], lmenergy[i][j]);
+                            VectorAdd(normalArray[i2][j2], normalArray[i][j], normalArray[i][j]);
                         }
                     }
                 }
 
-                if (bestX >= 0)
+                if (hits > 0)
                 {
-                    VectorCopy(color[bestX][bestY], color[i][j]);
+                    invHits = 1.0f / (float)hits;
+                    VectorScale(color[i][j], invHits, color[i][j]);
                     if (deluxe)
                     {
-                        VectorCopy(deluxe[bestX][bestY], deluxe[i][j]);
-                        VectorCopy(lmenergy[bestX][bestY], lmenergy[i][j]);
-                        VectorCopy(normalArray[bestX][bestY], normalArray[i][j]);
+                        VectorScale(lmenergy[i][j], invHits, lmenergy[i][j]);
+                        if (VectorNormalize(deluxe[i][j], deluxe[i][j]) == 0)
+                        {
+                            // all sub-texels unlit: keep the folded group's
+                            // normal as the direction, like the consume path
+                            VectorCopy(normalArray[i][j], deluxe[i][j]);
+                            VectorNormalize(deluxe[i][j], deluxe[i][j]);
+                        }
+                        if (VectorNormalize(normalArray[i][j], normalArray[i][j]) == 0)
+                        {
+                            VectorSet(normalArray[i][j], 0.0f, 0.0f, 1.0f);
+                        }
                     }
                     sampleHit[i][j] = qtrue;
                 }
                 else
                 {
-                    VectorClear(color[i][j]);
-                    if (deluxe)
-                    {
-                        VectorClear(deluxe[i][j]);
-                        VectorClear(lmenergy[i][j]);
-                        VectorClear(normalArray[i][j]);
-                    }
                     sampleHit[i][j] = qfalse;
                 }
             }
