@@ -3021,6 +3021,8 @@ void TraceLights(int num)
             free(texHitCount);
         free(localLights);
         free(tw);
+        
+        ThreadCompletedWeighted(surfWeight);
         return;
     }
 
