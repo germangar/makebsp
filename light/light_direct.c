@@ -1730,14 +1730,15 @@ void VertexLighting(dsurface_t *ds, qboolean testOcclusion,
             #pragma omp atomic
             c_ticketGroups++;
 
-            // sun member — the vertex-path guard; applyColorFilter = qfalse
-            // (ToDo W8: the vertex sun does NOT apply the color filter
-            // while the texel sun does — preserved as-is)
+            // sun member — the vertex-path guard; applyColorFilter = qtrue
+            // (W8 2026-12-03: aligned with the texel path — the sun now
+            // passes through alpha/color filters on vertices too, same as
+            // light entities)
             if (testOcclusion || forceSunLight)
             {
                 lightTicket_t t;
                 memset(&t, 0, sizeof(t));
-                if (TicketPrepare_SunPlane(v_origin, sNormal, &t, qfalse, tw))
+                if (TicketPrepare_SunPlane(v_origin, sNormal, &t, qtrue, tw))
                 {
                     lightTicket_t *slot = TicketBatch_Append(&batch);
                     if (slot)
