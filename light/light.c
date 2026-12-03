@@ -428,7 +428,7 @@ void CreateSurfaceLights(void)
         if (localSurface->si_override) {
             ls = localSurface->si_override;
         } else {
-            ls = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+            ls = localSurface->si; // cached base shader
         }
 
         if (ls->value == 0)
@@ -1236,6 +1236,11 @@ void BuildLocalSurfaces(void)
         dsurface_t *ds = &drawSurfaces[i];
         localSurfaces[i].smoothingRadius = -1.0f;
 
+        // Cache the base shader lookup once. ShaderInfoForShader() is a linear
+        // scan over every shader, and the alpha filter used to call it per ray
+        // hit (profile: ~20% of ambient CPU in Q_stricmp alone).
+        localSurfaces[i].si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+
         // 1. Compute geometric bounds
         ClearBounds(mins, maxs);
         if (ds->numVerts > 0)
@@ -1255,7 +1260,7 @@ void BuildLocalSurfaces(void)
         // 1.5 Cache patch geometry
         if (ds->surfaceType == MST_PATCH)
         {
-            shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+            shaderInfo_t *si = localSurfaces[i].si; // cached base shader
             int ssize = game->defaultSampleSize;
             if (si && si->lightmapSampleSize)
                 ssize = si->lightmapSampleSize;
@@ -1311,7 +1316,7 @@ void BuildLocalSurfaces(void)
         // Ensure trisoups have enough quality for radiosity unless -fast is active
         if (ds->surfaceType == MST_TRIANGLE_SOUP && !g_fast)
         {
-            shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+            shaderInfo_t *si = localSurfaces[i].si; // cached base shader
             int ssize = game->defaultSampleSize;
             if (si && si->lightmapSampleSize)
                 ssize = si->lightmapSampleSize;
@@ -1349,7 +1354,7 @@ void BuildLocalSurfaces(void)
             if (shaderOverride)
             {
                 localSurfaces[i].si_override = malloc(sizeof(shaderInfo_t));
-                memcpy(localSurfaces[i].si_override, ShaderInfoForShader(dshaders[ds->shaderNum].shader), sizeof(shaderInfo_t));
+                memcpy(localSurfaces[i].si_override, localSurfaces[i].si, sizeof(shaderInfo_t));
 
                 if (extra[i].lightValue >= 0.0f) {
                     localSurfaces[i].si_override->value = extra[i].lightValue;
@@ -1396,7 +1401,7 @@ void BuildLocalSurfaces(void)
 
         // Resolve vertex color override: shader is the base, entity key wins.
         {
-            shaderInfo_t *si = localSurfaces[i].si_override ? localSurfaces[i].si_override : ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+            shaderInfo_t *si = localSurfaces[i].si_override ? localSurfaces[i].si_override : localSurfaces[i].si;
             if (si && si->overrideVertexColor)
             {
                 if (verbose) _printf("  Surface %d resolved shader %s (VertexColor: YES)\n", i, si->shader);

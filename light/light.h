@@ -417,6 +417,7 @@ typedef struct
 	// sidecar data
 	float smoothingRadius;
     shaderInfo_t *si_override;
+    shaderInfo_t *si; // cached base shader for dshaders[shaderNum] (no override)
 
     // vertex color & alpha override
     qboolean overrideVertexColor;
@@ -495,10 +496,12 @@ typedef struct lightTicketBatch_s {
 	lightTicket_t *tickets;   // Q_Alloc'd by Init, freed by Free
 	int            count;     // tickets currently buffered
 	int            capacity;  // fixed by Init (no growth in this phase)
+	long long      generated; // appends since the last FlushTraces (counter batching)
 } lightTicketBatch_t;
 
 void            TicketBatch_Init(lightTicketBatch_t *batch, int capacity);
 lightTicket_t  *TicketBatch_Append(lightTicketBatch_t *batch); // NULL when full
+lightTicket_t  *TicketBatch_AppendZeroed(lightTicketBatch_t *batch); // NULL when full; slot is zeroed
 int             TicketBatch_FlushTraces(lightTicketBatch_t *batch, traceWork_t *tw); // returns count traced
 int             TicketBatch_FlushTracesRange(lightTicketBatch_t *batch, int first, int count, traceWork_t *tw); // no count reset
 void            TicketBatch_Free(lightTicketBatch_t *batch);
@@ -511,6 +514,9 @@ extern long long c_ticketsContributed, c_ticketsRejected, c_ticketGroups;
 extern long long c_ticketFlushes, c_groupOverflowGrow, c_ticketsDropped;
 extern long long c_gridCapSkips, c_ticketStrandWarnings, c_ticketAppendWarnings;
 extern long long c_texelDoubleFoldWarnings;
+extern long long c_pointInSolidCalls, c_boxInSolidCalls;
+extern long long c_boxInOpaqueDetailCalls;
+extern double c_traceSeconds;
 extern long long c_packetUnmappedLanes;
 
 void InitTrace(void);

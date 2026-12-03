@@ -37,6 +37,10 @@ long long c_ssCacheInvalid;
 long long c_ssCacheFallbacks;
 long long c_ticketsDropped;        // Phase 4: grid-cap tickets generated but never traced
 long long c_gridCapSkips;          // Phase 4: grid sun skipped because the cap was full
+long long c_pointInSolidCalls;     // profiling: PointInSolid_r entry count (approximate, benign races)
+long long c_boxInSolidCalls;       // profiling: BoxInSolid_r entry count (approximate, benign races)
+long long c_boxInOpaqueDetailCalls; // profiling: BoxInOpaqueDetail entry count (brush-leaf scans)
+double c_traceSeconds;             // profiling: cumulative wall time inside TraceLineBatchEmbree
 
 // Phase 5: shared ticket summary (counters + invariant check + guards).
 // Called after each ticketed stage (TraceLights, post-radiosity) — the
@@ -47,6 +51,8 @@ void PrintTicketSummary(const char *stageTag)
     _printf("%s tickets: generated=%lld submitted=%lld dropped=%lld groups=%lld flushes=%lld blocked=%lld contributed=%lld rejected=%lld\n",
             stageTag, c_ticketsGenerated, c_ticketsSubmitted, c_ticketsDropped, c_ticketGroups, c_ticketFlushes,
             c_ticketsBlocked, c_ticketsContributed, c_ticketsRejected);
+    _printf("%s BSP probes: pointInSolid=%lld boxInSolid=%lld boxInOpaqueDetail=%lld traceTime=%.1fs\n",
+            stageTag, c_pointInSolidCalls, c_boxInSolidCalls, c_boxInOpaqueDetailCalls, c_traceSeconds);
     if (c_ticketsSubmitted + c_ticketsDropped != c_ticketsGenerated ||
         c_ticketsBlocked + c_ticketsContributed + c_ticketsRejected != c_ticketsSubmitted)
     {
@@ -78,6 +84,7 @@ void TicketBatch_Init(lightTicketBatch_t *batch, int capacity)
     }
     batch->count = 0;
     batch->capacity = capacity;
+    batch->generated = 0;
 }
 
 lightTicket_t *TicketBatch_Append(lightTicketBatch_t *batch)
@@ -85,16 +92,26 @@ lightTicket_t *TicketBatch_Append(lightTicketBatch_t *batch)
     if (batch->count >= batch->capacity) {
         return NULL;
     }
-    // Phase 0 instrumentation: integer event count, atomic (worker threads).
-    #pragma omp atomic
-    c_ticketsGenerated++;
+    // Phase 0 instrumentation: count per-batch, fold into the shared counter
+    // at the flush boundary. A per-ticket atomic here ping-ponged one cache
+    // line across every worker for billions of tickets (very sleepy showed
+    // this function alone at ~3% of the ambient stage).
+    batch->generated++;
     return &batch->tickets[batch->count++];
+}
+
+lightTicket_t *TicketBatch_AppendZeroed(lightTicketBatch_t *batch)
+{
+    lightTicket_t *slot = TicketBatch_Append(batch);
+    if (slot)
+        memset(slot, 0, sizeof(*slot));
+    return slot;
 }
 
 int TicketBatch_FlushTraces(lightTicketBatch_t *batch, traceWork_t *tw)
 {
-    int i;
     int n = batch->count;
+    long long generated = batch->generated;
 
     // Ticket wavefront (Phase 10): packetized Stage 2 — both flush sites
     // route through TraceLineBatchEmbree (width knob in light.h). The
@@ -102,16 +119,18 @@ int TicketBatch_FlushTraces(lightTicketBatch_t *batch, traceWork_t *tw)
     // Append.
     TraceLineBatchEmbree(batch->tickets, 0, n, tw);
 
-    for (i = 0; i < n; i++) {
-        #pragma omp atomic
-        c_ticketsSubmitted++;
-    }
+    // One atomic add per flush instead of one per ticket.
+    #pragma omp atomic
+    c_ticketsSubmitted += n;
+    #pragma omp atomic
+    c_ticketsGenerated += generated;
 
     // Phase 3a: the consume step lives in TraceLights (TicketConsumeTickets),
     // reading tickets[0..n) AFTER this call and BEFORE any new Append — the
     // buffer is not overwritten until then, so returning the traced count is
     // safe. Reset happens here so a fresh group starts appending at 0.
     batch->count = 0;
+    batch->generated = 0;
 
     #pragma omp atomic
     c_ticketFlushes++;
@@ -125,14 +144,10 @@ int TicketBatch_FlushTraces(lightTicketBatch_t *batch, traceWork_t *tw)
 // resetting count itself. Trace order = ticket order.
 int TicketBatch_FlushTracesRange(lightTicketBatch_t *batch, int first, int count, traceWork_t *tw)
 {
-    int i;
-
     TraceLineBatchEmbree(batch->tickets, first, count, tw);
 
-    for (i = 0; i < count; i++) {
-        #pragma omp atomic
-        c_ticketsSubmitted++;
-    }
+    #pragma omp atomic
+    c_ticketsSubmitted += count;
 
     #pragma omp atomic
     c_ticketFlushes++;
@@ -142,6 +157,14 @@ int TicketBatch_FlushTracesRange(lightTicketBatch_t *batch, int first, int count
 
 void TicketBatch_Free(lightTicketBatch_t *batch)
 {
+    // Batches that drop buffered tickets (count reset without a flush) still
+    // generated them; fold the remainder so the reported total is exact.
+    if (batch->generated) {
+        #pragma omp atomic
+        c_ticketsGenerated += batch->generated;
+        batch->generated = 0;
+    }
+
     // Existing per-surface code frees Q_Alloc'd memory with plain free()
     // (e.g. light_direct.c frees localLights/tw) — same discipline, no new
     // allocation rules introduced in this phase.
@@ -1907,7 +1930,7 @@ static void ResolveSupersamplePattern(int surfIdx, dsurface_t *ds,
     if (doSS)
     {
         int ssize = game->defaultSampleSize;
-        shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+        shaderInfo_t *si = localSurfaces[surfIdx].si; // cached base shader
 
         if (si && si->lightmapSampleSize)
         {
@@ -2504,6 +2527,7 @@ static void TicketConsumeTickets(lightTicket_t *tickets, int n,
     int groupSS = 0;
     int groupTexel = 0;
     int i;
+    long long contributed = 0, blocked = 0, rejected = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -2586,8 +2610,7 @@ static void TicketConsumeTickets(lightTicket_t *tickets, int n,
 
         if (ok)
         {
-            #pragma omp atomic
-            c_ticketsContributed++;
+            contributed++;
 
             if (t->light != NULL && game->deluxeMap && t->light->noDeluxeInfluence && deluxe)
             {
@@ -2602,16 +2625,21 @@ static void TicketConsumeTickets(lightTicket_t *tickets, int n,
         {
             if (t->trace.passSolid)
             {
-                #pragma omp atomic
-                c_ticketsBlocked++;
+                blocked++;
             }
             else
             {
-                #pragma omp atomic
-                c_ticketsRejected++;
+                rejected++;
             }
         }
     }
+
+    #pragma omp atomic
+    c_ticketsContributed += contributed;
+    #pragma omp atomic
+    c_ticketsBlocked += blocked;
+    #pragma omp atomic
+    c_ticketsRejected += rejected;
 
     // fold the final group
     if (haveGroup)
@@ -2687,7 +2715,7 @@ void TraceLights(int num)
 
     realSurfIndex = surfaceWorkOrder[num];
     ds = &drawSurfaces[realSurfIndex];
-    shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+    shaderInfo_t *si = localSurfaces[realSurfIndex].si; // cached base shader
 
     surfWeight = (ds->lightmapNum[0] >= 0) ? (ds->lightmapWidth * ds->lightmapHeight) : 1;
 
@@ -3586,6 +3614,8 @@ static int TicketConsumeGridLightTickets(lightTicket_t *tickets, int n,
 {
     contribution_t cont;
     int i;
+    int consumed = n;
+    long long contributed = 0, blocked = 0, rejected = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -3609,8 +3639,7 @@ static int TicketConsumeGridLightTickets(lightTicket_t *tickets, int n,
         {
             vec3_t tempColor;
 
-            #pragma omp atomic
-            c_ticketsContributed++;
+            contributed++;
 
             contributions[*numCon] = cont;
 
@@ -3631,25 +3660,31 @@ static int TicketConsumeGridLightTickets(lightTicket_t *tickets, int n,
 
             if (*numCon >= MAX_CONTRIBUTIONS)
             {
-                return i + 1; // cap full: caller drops the rest (ToDo W4)
+                consumed = i + 1; // cap full: caller drops the rest (ToDo W4)
+                break;
             }
         }
         else
         {
             if (t->trace.passSolid)
             {
-                #pragma omp atomic
-                c_ticketsBlocked++;
+                blocked++;
             }
             else
             {
-                #pragma omp atomic
-                c_ticketsRejected++;
+                rejected++;
             }
         }
     }
 
-    return n;
+    #pragma omp atomic
+    c_ticketsContributed += contributed;
+    #pragma omp atomic
+    c_ticketsBlocked += blocked;
+    #pragma omp atomic
+    c_ticketsRejected += rejected;
+
+    return consumed;
 }
 
 void TraceGrid(int num)
@@ -4031,6 +4066,8 @@ void LightWorld(void)
     c_ticketsGenerated = c_ticketsSubmitted = c_ticketsBlocked = 0;
     c_ticketsContributed = c_ticketsRejected = c_ticketGroups = 0;
     c_ticketFlushes = c_groupOverflowGrow = 0;
+    c_pointInSolidCalls = c_boxInSolidCalls = c_boxInOpaqueDetailCalls = 0;
+    c_traceSeconds = 0.0;
     c_texelDoubleFoldWarnings = 0;
     c_packetUnmappedLanes = 0;
     c_ssCacheHits = 0;

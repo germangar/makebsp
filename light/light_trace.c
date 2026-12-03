@@ -79,7 +79,7 @@ void InitTracingGeometry(void)
 
         // don't make surfaces for transparent objects
         // because we want light to pass through them
-        shaderInfo_t *si = ShaderInfoForShader(dshaders[dsurf->shaderNum].shader);
+        shaderInfo_t *si = localSurfaces[i].si; // cached base shader
         if ((si->contents & CONTENTS_TRANSLUCENT) &&
             !(si->surfaceFlags & (SURF_ALPHASHADOW | SURF_LIGHTFILTER)))
         {
@@ -444,7 +444,7 @@ void AlphaFilter(const struct RTCFilterFunctionNArguments *args)
         if (geomID < (unsigned int)numDrawSurfaces)
         {
             dsurface_t *ds = &drawSurfaces[geomID];
-            shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+            shaderInfo_t *si = localSurfaces[geomID].si; // cached base shader
             qboolean reject;
 
             if (filterTarget)
@@ -622,6 +622,7 @@ BoxInSolid_r
 */
 qboolean BoxInSolid_r(vec3_t mins, vec3_t maxs, int node)
 {
+    c_boxInSolidCalls++; /* profiling: approximate count, benign races */
     while (node >= 0)
     {
         dnode_t *dnode = &dnodes[node];
@@ -710,6 +711,7 @@ PointInSolid
 */
 qboolean PointInSolid_r(vec3_t start, int node)
 {
+    c_pointInSolidCalls++; /* profiling: approximate count, benign races */
     dnode_t *dnode;
     dplane_t *dplane;
     double front;
@@ -805,6 +807,7 @@ BoxInOpaqueDetail
 */
 int BoxInOpaqueDetail(vec3_t start, float margin)
 {
+    c_boxInOpaqueDetailCalls++; /* profiling: approximate count, benign races */
     int leafNum = PointInLeafNum(start);
     int i, j;
     qboolean hitTrisoup = qfalse;
@@ -925,7 +928,7 @@ qboolean PointInTrisoup(vec3_t origin, vec3_t normal)
                 return qfalse;
             }
 
-            shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+            shaderInfo_t *si = localSurfaces[rayhit.hit.geomID].si; // cached base shader
             if (si)
             {
                 if ((si->surfaceFlags & (SURF_NODRAW | SURF_SKY | SURF_NONSOLID)) ||
@@ -1145,8 +1148,12 @@ static void TraceLineBatchEmbreePacket(lightTicket_t *tickets, int first, int co
 
 void TraceLineBatchEmbree(lightTicket_t *tickets, int first, int count, traceWork_t *tw)
 {
+    double traceStart;
+
     if (count <= 0)
         return;
+
+    traceStart = I_FloatTime(); /* profiling: wall time inside the tracing call */
 
     // Runtime width selection (-embree_packet <n>). The scalar branch is the
     // shipped default and is bit-identical to the Phase 9 path (Gate A).
@@ -1174,6 +1181,8 @@ void TraceLineBatchEmbree(lightTicket_t *tickets, int first, int count, traceWor
     default:
         Error("TraceLineBatchEmbree: unknown -embree_packet width %d", g_embreePacketWidth);
     }
+
+    c_traceSeconds += I_FloatTime() - traceStart; /* profiling: wall time inside the tracing call */
 }
 
 static void TraceLineBatchEmbreePacket(lightTicket_t *tickets, int first, int count, traceWork_t *tw, int packetWidth)

@@ -40,6 +40,7 @@ static void TicketConsumeMAOProbes(lightTicket_t *tickets, int n,
                                    float skyLum, float groundLum)
 {
     int i;
+    long long contributed = 0, blocked = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -47,8 +48,7 @@ static void TicketConsumeMAOProbes(lightTicket_t *tickets, int n,
 
         if (!t->trace.passSolid)
         {
-            #pragma omp atomic
-            c_ticketsContributed++;
+            contributed++;
 
             if (t->ssIdx == 0)
             {
@@ -67,10 +67,14 @@ static void TicketConsumeMAOProbes(lightTicket_t *tickets, int n,
         }
         else
         {
-            #pragma omp atomic
-            c_ticketsBlocked++;
+            blocked++;
         }
     }
+
+    #pragma omp atomic
+    c_ticketsContributed += contributed;
+    #pragma omp atomic
+    c_ticketsBlocked += blocked;
 }
 
 /*
@@ -86,6 +90,7 @@ static void TicketConsumeBleedTickets(lightTicket_t *tickets, int n,
                                       vec3_t envColor, float *totalWeight)
 {
     int i;
+    long long contributed = 0, blocked = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -98,15 +103,18 @@ static void TicketConsumeBleedTickets(lightTicket_t *tickets, int n,
             envColor[2] += t->dir[2] * t->angle;
             *totalWeight += t->angle;
 
-            #pragma omp atomic
-            c_ticketsContributed++;
+            contributed++;
         }
         else
         {
-            #pragma omp atomic
-            c_ticketsBlocked++;
+            blocked++;
         }
     }
+
+    #pragma omp atomic
+    c_ticketsContributed += contributed;
+    #pragma omp atomic
+    c_ticketsBlocked += blocked;
 }
 
 void ComputeMAOPoint(int num)
@@ -197,22 +205,20 @@ void ComputeMAOPoint(int num)
         // Ticket wavefront: generate the probe; the consume applies the
         // clear/blocked outcome (TicketConsumeMAOProbes below).
         {
-            lightTicket_t t;
-            lightTicket_t *slot;
-            memset(&t, 0, sizeof(t));
-            t.light = NULL;
-            VectorCopy(origin, t.origin);
-            VectorCopy(end, t.end);
-            VectorCopy(dir, t.dir);          // probe direction (consume uses it)
-            t.angle = w;                     // probe weight
-            t.testAll = qfalse;
-            t.applyColorFilter = qfalse;
-            t.normalValid = qtrue;
-            t.texelIdx = num;
-            t.ssIdx = 0;                     // sky hemisphere
-            slot = TicketBatch_Append(&batch);
+            lightTicket_t *slot = TicketBatch_AppendZeroed(&batch);
             if (slot)
-                *slot = t;
+            {
+                slot->light = NULL;
+                VectorCopy(origin, slot->origin);
+                VectorCopy(end, slot->end);
+                VectorCopy(dir, slot->dir);          // probe direction (consume uses it)
+                slot->angle = w;                     // probe weight
+                slot->testAll = qfalse;
+                slot->applyColorFilter = qfalse;
+                slot->normalValid = qtrue;
+                slot->texelIdx = num;
+                slot->ssIdx = 0;                     // sky hemisphere
+            }
             else
             {
                 #pragma omp atomic
@@ -244,22 +250,20 @@ void ComputeMAOPoint(int num)
         groundWeight += w;
 
         {
-            lightTicket_t t;
-            lightTicket_t *slot;
-            memset(&t, 0, sizeof(t));
-            t.light = NULL;
-            VectorCopy(origin, t.origin);
-            VectorCopy(end, t.end);
-            VectorCopy(dir, t.dir);
-            t.angle = w;
-            t.testAll = qfalse;
-            t.applyColorFilter = qfalse;
-            t.normalValid = qtrue;
-            t.texelIdx = num;
-            t.ssIdx = 1;                     // ground hemisphere
-            slot = TicketBatch_Append(&batch);
+            lightTicket_t *slot = TicketBatch_AppendZeroed(&batch);
             if (slot)
-                *slot = t;
+            {
+                slot->light = NULL;
+                VectorCopy(origin, slot->origin);
+                VectorCopy(end, slot->end);
+                VectorCopy(dir, slot->dir);
+                slot->angle = w;
+                slot->testAll = qfalse;
+                slot->applyColorFilter = qfalse;
+                slot->normalValid = qtrue;
+                slot->texelIdx = num;
+                slot->ssIdx = 1;                     // ground hemisphere
+            }
             else
             {
                 #pragma omp atomic
@@ -358,6 +362,7 @@ static void TicketConsumeAmbientGatherTickets(lightTicket_t *tickets, int n,
                                               vec3_t ambColor, vec3_t bentAccum)
 {
     int i;
+    long long contributed = 0, blocked = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -365,8 +370,7 @@ static void TicketConsumeAmbientGatherTickets(lightTicket_t *tickets, int n,
 
         if (!t->trace.passSolid)
         {
-            #pragma omp atomic
-            c_ticketsContributed++;
+            contributed++;
 
             ambColor[0] += t->cont.irradiance[0] * t->angle;
             ambColor[1] += t->cont.irradiance[1] * t->angle;
@@ -379,10 +383,14 @@ static void TicketConsumeAmbientGatherTickets(lightTicket_t *tickets, int n,
         }
         else
         {
-            #pragma omp atomic
-            c_ticketsBlocked++;
+            blocked++;
         }
     }
+
+    #pragma omp atomic
+    c_ticketsContributed += contributed;
+    #pragma omp atomic
+    c_ticketsBlocked += blocked;
 }
 
 /*
@@ -480,23 +488,21 @@ static float GatherAmbientGenerate(vec3_t origin, vec3_t normal, lightTicketBatc
                     TicketConsumeAmbientGatherTickets(batch->tickets, fn, ambColor, bentAccum);
                 }
                 {
-                    lightTicket_t t;
-                    lightTicket_t *slot;
-                    memset(&t, 0, sizeof(t));
-                    t.light = NULL;
-                    VectorCopy(origin, t.origin);
-                    VectorCopy(gPos, t.end);
-                    VectorCopy(dir, t.dir);              // normalized neighbor direction
-                    t.angle = w;                         // weight (consume uses it)
-                    VectorCopy(gCol, t.cont.irradiance); // neighbor MAO color
-                    t.testAll = qfalse;
-                    t.applyColorFilter = qfalse;
-                    t.normalValid = qtrue;
-                    t.texelIdx = gidx;
-                    t.ssIdx = 0;
-                    slot = TicketBatch_Append(batch);
+                    lightTicket_t *slot = TicketBatch_AppendZeroed(batch);
                     if (slot)
-                        *slot = t;
+                    {
+                        slot->light = NULL;
+                        VectorCopy(origin, slot->origin);
+                        VectorCopy(gPos, slot->end);
+                        VectorCopy(dir, slot->dir);              // normalized neighbor direction
+                        slot->angle = w;                         // weight (consume uses it)
+                        VectorCopy(gCol, slot->cont.irradiance); // neighbor MAO color
+                        slot->testAll = qfalse;
+                        slot->applyColorFilter = qfalse;
+                        slot->normalValid = qtrue;
+                        slot->texelIdx = gidx;
+                        slot->ssIdx = 0;
+                    }
                     else
                     {
                         #pragma omp atomic
@@ -547,10 +553,12 @@ qboolean GatherGridAmbientBleed(vec3_t origin, vec3_t envColor, traceWork_t *tw)
     // Ticket wavefront (Phase 4b): one group per call. Fixed modest capacity
     // with flush-on-full — the fold is a straight accumulation (no group
     // sub-state), so chunked flushing is bit-identical to the old interleave.
+    // Capacity raised to TICKET_BATCH: larger batches amortize per-flush
+    // overhead (wfdm3 profiling; see radiosity.c RADIOSITY_TICKET_BATCH note).
     lightTicketBatch_t batch;
     #pragma omp atomic
     c_ticketGroups++;
-    TicketBatch_Init(&batch, 256);
+    TicketBatch_Init(&batch, TICKET_BATCH);
 
     for (int gz = iz_min; gz <= iz_max; gz++) {
         for (int gy = iy_min; gy <= iy_max; gy++) {
@@ -588,22 +596,20 @@ qboolean GatherGridAmbientBleed(vec3_t origin, vec3_t envColor, traceWork_t *tw)
                     TicketConsumeBleedTickets(batch.tickets, fn, envColor, &totalWeight);
                 }
                 {
-                    lightTicket_t t;
-                    lightTicket_t *slot;
-                    memset(&t, 0, sizeof(t));
-                    t.light = NULL;
-                    VectorCopy(origin, t.origin);
-                    VectorCopy(gPos, t.end);
-                    VectorCopy(gCol, t.dir);         // neighbor color (consume uses it)
-                    t.angle = w;                     // weight
-                    t.testAll = qfalse;
-                    t.applyColorFilter = qfalse;
-                    t.normalValid = qtrue;
-                    t.texelIdx = gidx;
-                    t.ssIdx = 0;
-                    slot = TicketBatch_Append(&batch);
+                    lightTicket_t *slot = TicketBatch_AppendZeroed(&batch);
                     if (slot)
-                        *slot = t;
+                    {
+                        slot->light = NULL;
+                        VectorCopy(origin, slot->origin);
+                        VectorCopy(gPos, slot->end);
+                        VectorCopy(gCol, slot->dir);         // neighbor color (consume uses it)
+                        slot->angle = w;                     // weight
+                        slot->testAll = qfalse;
+                        slot->applyColorFilter = qfalse;
+                        slot->normalValid = qtrue;
+                        slot->texelIdx = gidx;
+                        slot->ssIdx = 0;
+                    }
                     else
                     {
                         #pragma omp atomic
@@ -649,12 +655,14 @@ void TraceAmbient(int num)
     // Ticket wavefront (Phase 6): ONE batch per call (hoisted — the vertex +
     // texel passes make thousands of gather calls per surface). Freed at
     // BOTH exits (the no-lightmap early return and the normal end).
+    // Capacity raised to TICKET_BATCH: larger batches amortize per-flush
+    // overhead (wfdm3 profiling; see radiosity.c RADIOSITY_TICKET_BATCH note).
     lightTicketBatch_t batch;
-    TicketBatch_Init(&batch, 256);
+    TicketBatch_Init(&batch, TICKET_BATCH);
 
     realSurfIndex = surfaceWorkOrder[num];
     ds = &drawSurfaces[realSurfIndex];
-    shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+    shaderInfo_t *si = localSurfaces[realSurfIndex].si; // cached base shader
     
     surfWeight = ds->numVerts;
     if (ds->lightmapNum[0] >= 0) {
