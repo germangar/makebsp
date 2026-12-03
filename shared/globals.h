@@ -189,6 +189,13 @@ typedef struct {
 	   scanned as a fallback regardless of this value. Zero-initialized in the
 	   templates; InitGame normalizes empty to ".pk3". */
 	char		pakExtension[16];
+
+	/* VFS: whether the ENGINE can mount "<pakExt>dir" directories (pk3dir).
+	   When false, the compiler never registers pk3dir entries as VFS search
+	   paths (they remain part of the plain filesystem: a map inside one
+	   still compiles by absolute path and its outputs follow the map).
+	   Default false; profiles whose engines support pk3dirs set true. */
+	qboolean	pakdirSupport;
 } game_t;
 
 extern float shadingModelSoftBias;

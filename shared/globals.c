@@ -287,6 +287,11 @@ game_t *InitGame(int argc, char **argv) {
     }
     strlower(game->pakExtension);
 
+    // 5.6 Push the profile's pk3dir support into the VFS before any tool
+    // registers search paths (AddVFSPath consults it; both tools call
+    // InitGame before their InitPaths section).
+    SetPk3DirSupport(game->pakdirSupport);
+
     // 6. Register default game gamedir as active
     AddActiveGamedir(game->gameDir);
 

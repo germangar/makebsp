@@ -4,6 +4,7 @@
   "rootDir": ".",
   "userDir": ".xonotic",
   "gameDir": "data",
+  "pakdirSupport": true, /* engine mounts <pakExt>dir directories as packages */
   "bspIdent": "IBSP",
   "bspVersion": 46,
   "lumpCount": 17,

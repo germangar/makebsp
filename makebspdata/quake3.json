@@ -8,6 +8,7 @@
   "bspVersion": 46,
   "lumpCount": 17,
   "pakExtension": ".pk3", /* primary package extension (.pk3 is always scanned as fallback) */
+  "pakdirSupport": true, /* engine mounts <pakExt>dir directories as packages */
   "maxLMSurfaceVerts": 64,
   "maxSurfaceVerts": 999,
   "maxSurfaceIndexes": 6000,

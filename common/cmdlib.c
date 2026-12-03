@@ -294,6 +294,22 @@ int VFS_ParentOf(int idx)
 }
 
 /*
+pk3dir support switch (game profile field "pakdirSupport"). When false,
+AddVFSPath never registers *.pk3dir entries as VFS search paths; the
+directories remain part of the plain filesystem (a map inside one still
+compiles by absolute path, and its outputs follow the map's location).
+InitGame pushes the profile's value here before any VFS path is
+registered; the qtrue static default only covers tool paths that run
+before a game profile exists.
+*/
+static qboolean g_pk3DirVfsSupport = qtrue;
+
+void SetPk3DirSupport(qboolean enabled)
+{
+    g_pk3DirVfsSupport = enabled;
+}
+
+/*
 ==============
 GetExecutablePath
 
@@ -455,7 +471,10 @@ void AddVFSPath(const char *basePath, const char *gameDir)
     as an additional VFS path, inserted right after the parent. Consumers
     (vfsLoadFile/vfsFindFile/shaders.c) slot them per-root as
     loose > pk3dir > pak; no nested mounts, no recursion.
+    Gated by the game profile's "pakdirSupport": engines that cannot mount
+    pk3dirs never get them as search paths.
     */
+    if (g_pk3DirVfsSupport)
     {
         char pk3DirExt[32];
         char pattern[64];

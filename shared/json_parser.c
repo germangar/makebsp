@@ -205,6 +205,13 @@ static qboolean JSON_LoadGame_Internal(const char *filename, game_t *game, int d
             strncpy(game->pakExtension, json_value_as_string(val)->string, sizeof(game->pakExtension) - 1);
             game->pakExtension[sizeof(game->pakExtension) - 1] = '\0';
         }
+        else if (!Q_stricmp(key, "pakdirSupport"))
+        {
+            if (val->type == json_type_true)
+                game->pakdirSupport = qtrue;
+            else if (val->type == json_type_false)
+                game->pakdirSupport = qfalse;
+        }
         else if (!Q_stricmp(key, "maxLMSurfaceVerts") && val->type == json_type_number)
         {
             game->maxLMSurfaceVerts = atoi(json_value_as_number(val)->number);
@@ -955,6 +962,7 @@ void JSON_ExportGame(const char *filename, game_t *game)
             "  \"bspVersion\": %d,\n"
             "  \"lumpCount\": %d,\n"
             "  \"pakExtension\": \"%s\", /* primary package extension (.pk3 is always scanned as fallback) */\n"
+            "  \"pakdirSupport\": %s, /* true if the engine mounts <pakExt>dir directories as packages */\n"
             "  \"maxLMSurfaceVerts\": %d,\n"
             "  \"maxSurfaceVerts\": %d,\n"
             "  \"maxSurfaceIndexes\": %d,\n"
@@ -1024,7 +1032,9 @@ void JSON_ExportGame(const char *filename, game_t *game)
             "  \"flareShader\": \"%s\",\n"
             "  \"haloShader\": \"%s\"",
             game->arg, game->rootDir, game->userDir ? game->userDir : "", game->gameDir, game->bspIdent, game->bspVersion,
-            game->lumpCount, game->pakExtension[0] ? game->pakExtension : ".pk3", game->maxLMSurfaceVerts, game->maxSurfaceVerts,
+            game->lumpCount, game->pakExtension[0] ? game->pakExtension : ".pk3",
+            game->pakdirSupport ? "true" : "false",
+            game->maxLMSurfaceVerts, game->maxSurfaceVerts,
             game->maxSurfaceIndexes, 
             game->maxMapDrawVerts, game->maxMapDrawSurfs,
             game->maxMapPlanes, game->maxMapNodes, game->maxMapLeafs,
