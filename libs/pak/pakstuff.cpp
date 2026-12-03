@@ -1224,9 +1224,26 @@ void ScanPakFiles(const char *basePath, void (*callback)(const char *filename)) 
   PK3List *p = g_PK3Files.Next();
   while (p != NULL) {
     PK3FileInfo *pKey = p->Ptr();
-    // If basePath is provided, skip entries from other base paths
+    // If basePath is provided, skip entries from other base paths.
+    // Normalize m_pBasePath the same way as normPath (slashes + trailing
+    // slash): vfsPath[0] (pakpath root) is registered WITHOUT a trailing
+    // slash, and a strict compare would reject every pak from that root,
+    // silently excluding its shader files from the scan.
     if (basePath != NULL && pKey->m_pBasePath != NULL) {
-      if (strcmpi(pKey->m_pBasePath, normPath) != 0) {
+      char normBase[1024];
+      strncpy(normBase, pKey->m_pBasePath, sizeof(normBase) - 1);
+      normBase[sizeof(normBase) - 1] = '\0';
+      for (int i = 0; normBase[i]; i++) {
+        if (normBase[i] == '\\') normBase[i] = '/';
+      }
+      int blen = strlen(normBase);
+      if (blen > 0 && normBase[blen-1] != '/') {
+          if (blen < sizeof(normBase) - 1) {
+              normBase[blen] = '/';
+              normBase[blen+1] = '\0';
+          }
+      }
+      if (strcmpi(normBase, normPath) != 0) {
         p = p->Next();
         continue;
       }
