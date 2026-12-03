@@ -232,7 +232,7 @@ static void RadiosityEmit(const float *srcBuffer, qboolean isFirstPass) {
 
     for (i = 0; i < numDrawSurfaces; i++) {
         dsurface_t   *ds = &drawSurfaces[i];
-        shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+        shaderInfo_t *si = localSurfaces[i].si; // cached base shader
 
         if (ds->lightmapNum[0] < 0) continue;
         if (ds->lightmapWidth <= 0 || ds->lightmapHeight <= 0) continue;
@@ -441,7 +441,14 @@ static void RadiosityEmit(const float *srcBuffer, qboolean isFirstPass) {
 // ---------------------------------------------------------------------------
 
 // Phase 5b ticket batching for the integrate family.
-#define RADIOSITY_TICKET_BATCH 128
+//
+// wfdm3 Gate D A/B (2026-12-02): the original 128 made the RR2 dispatcher
+// issue one GPU round-trip per ~150 tickets (7.3M flushes for 1.09B tickets)
+// — the radiosity stage ran 25x slower than scalar Embree while TraceLights
+// (TICKET_BATCH 4096) ran only 1.45x. The fold is generation-ordered per dst
+// accumulator and flush boundaries do not reorder it, so the larger capacity
+// is value-neutral; it only amortizes the flush/GPU-call overhead.
+#define RADIOSITY_TICKET_BATCH TICKET_BATCH
 
 /*
 ================
@@ -464,6 +471,7 @@ static void TicketConsumeRadiosityEmitterTickets(lightTicket_t *tickets, int n,
                                                  qboolean deluxe, float deluxeMinAngle)
 {
     int i;
+    long long contributed = 0, blocked = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -480,20 +488,25 @@ static void TicketConsumeRadiosityEmitterTickets(lightTicket_t *tickets, int n,
             AccumulateContribution(accum, deluxe ? accumDeluxe : NULL, deluxe ? accumEnergy : NULL,
                                    &t->cont, t->normal, deluxeMinAngle);
 
-            #pragma omp atomic
-            c_ticketsContributed++;
+            contributed++;
         }
         else
         {
-            #pragma omp atomic
-            c_ticketsBlocked++;
+            blocked++;
         }
     }
+
+    // One atomic add per consume call (counters stay exact, cache line stops
+    // ping-ponging once per ticket).
+    #pragma omp atomic
+    c_ticketsContributed += contributed;
+    #pragma omp atomic
+    c_ticketsBlocked += blocked;
 }
 
 static void RadiosityIntegrateOneSurface(int surfIdx) {
     dsurface_t   *ds = &drawSurfaces[surfIdx];
-    shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+    shaderInfo_t *si = localSurfaces[surfIdx].si; // cached base shader
 
     if (ds->lightmapNum[0] < 0 || ds->lightmapWidth <= 0 || ds->lightmapHeight <= 0 || g_numEmitters <= 0) return;
     if (si->surfaceFlags & SURF_SKY) return;
@@ -618,31 +631,7 @@ static void RadiosityIntegrateOneSurface(int surfIdx) {
                         // same order), and the consume applies the clipped
                         // ray's outcome.
                         {
-                            lightTicket_t t;
                             lightTicket_t *slot;
-                            memset(&t, 0, sizeof(t));
-                            t.light = NULL;
-                            VectorCopy(dst, t.origin);
-                            VectorCopy(em->center, t.end);
-                            VectorCopy(dstNormal, t.normal);
-                            t.nearClip = RAD_ORIGIN_NUDGE * 0.5f;              // old RadVisCheck tnear
-                            t.farClip = dist - RAD_ORIGIN_NUDGE * 0.5f;        // old tfar (dist >= 0.001 culled above)
-                            t.testAll = qfalse;
-                            t.applyColorFilter = qfalse;
-                            t.normalValid = qtrue;
-                            t.texelIdx = k_dst;
-                            t.ssIdx = 0;
-                            t.cont.light = NULL;
-                            VectorCopy(rayDir, t.cont.dir);
-                            if (game->deluxeMap) {
-                                float clampCos = cosDst < 0.01f ? 0.01f : cosDst;
-                                VectorScale(em->color, formFactorBase / clampCos, t.cont.irradiance);
-                            } else {
-                                VectorScale(em->color, formFactorBase, t.cont.irradiance);
-                            }
-                            t.cont.angle = cosDst;
-                            t.cont.isGlow = qfalse;
-                            t.cont.familyCount = 1;
                             if (batch.count >= batch.capacity)
                             {
                                 int fn = TicketBatch_FlushTraces(&batch, &tw);
@@ -650,9 +639,32 @@ static void RadiosityIntegrateOneSurface(int surfIdx) {
                                                                      accum, accumDeluxe, accumEnergy,
                                                                      game->deluxeMap ? qtrue : qfalse, si->deluxeMinAngle);
                             }
-                            slot = TicketBatch_Append(&batch);
+                            slot = TicketBatch_AppendZeroed(&batch);
                             if (slot)
-                                *slot = t;
+                            {
+                                slot->light = NULL;
+                                VectorCopy(dst, slot->origin);
+                                VectorCopy(em->center, slot->end);
+                                VectorCopy(dstNormal, slot->normal);
+                                slot->nearClip = RAD_ORIGIN_NUDGE * 0.5f;              // old RadVisCheck tnear
+                                slot->farClip = dist - RAD_ORIGIN_NUDGE * 0.5f;        // old tfar (dist >= 0.001 culled above)
+                                slot->testAll = qfalse;
+                                slot->applyColorFilter = qfalse;
+                                slot->normalValid = qtrue;
+                                slot->texelIdx = k_dst;
+                                slot->ssIdx = 0;
+                                slot->cont.light = NULL;
+                                VectorCopy(rayDir, slot->cont.dir);
+                                if (game->deluxeMap) {
+                                    float clampCos = cosDst < 0.01f ? 0.01f : cosDst;
+                                    VectorScale(em->color, formFactorBase / clampCos, slot->cont.irradiance);
+                                } else {
+                                    VectorScale(em->color, formFactorBase, slot->cont.irradiance);
+                                }
+                                slot->cont.angle = cosDst;
+                                slot->cont.isGlow = qfalse;
+                                slot->cont.familyCount = 1;
+                            }
                             else
                             {
                                 #pragma omp atomic
@@ -733,31 +745,7 @@ static void RadiosityIntegrateOneSurface(int surfIdx) {
                         // trisoup branch — full contribution prepared at
                         // generation, clipped-ray visibility at consume.
                         {
-                            lightTicket_t t;
                             lightTicket_t *slot;
-                            memset(&t, 0, sizeof(t));
-                            t.light = NULL;
-                            VectorCopy(dst, t.origin);
-                            VectorCopy(em->center, t.end);
-                            VectorCopy(dstNormal, t.normal);
-                            t.nearClip = RAD_ORIGIN_NUDGE * 0.5f;              // old RadVisCheck tnear
-                            t.farClip = dist - RAD_ORIGIN_NUDGE * 0.5f;        // old tfar (dist >= 0.001 culled above)
-                            t.testAll = qfalse;
-                            t.applyColorFilter = qfalse;
-                            t.normalValid = qtrue;
-                            t.texelIdx = k_dst;
-                            t.ssIdx = 0;
-                            t.cont.light = NULL;
-                            VectorCopy(rayDir, t.cont.dir);
-                            if (game->deluxeMap) {
-                                float clampCos = cosDst < 0.01f ? 0.01f : cosDst;
-                                VectorScale(em->color, formFactorBase / clampCos, t.cont.irradiance);
-                            } else {
-                                VectorScale(em->color, formFactorBase, t.cont.irradiance);
-                            }
-                            t.cont.angle = cosDst;
-                            t.cont.isGlow = qfalse;
-                            t.cont.familyCount = 1;
                             if (batch.count >= batch.capacity)
                             {
                                 int fn = TicketBatch_FlushTraces(&batch, &tw);
@@ -765,9 +753,32 @@ static void RadiosityIntegrateOneSurface(int surfIdx) {
                                                                      accum, accumDeluxe, accumEnergy,
                                                                      game->deluxeMap ? qtrue : qfalse, si->deluxeMinAngle);
                             }
-                            slot = TicketBatch_Append(&batch);
+                            slot = TicketBatch_AppendZeroed(&batch);
                             if (slot)
-                                *slot = t;
+                            {
+                                slot->light = NULL;
+                                VectorCopy(dst, slot->origin);
+                                VectorCopy(em->center, slot->end);
+                                VectorCopy(dstNormal, slot->normal);
+                                slot->nearClip = RAD_ORIGIN_NUDGE * 0.5f;              // old RadVisCheck tnear
+                                slot->farClip = dist - RAD_ORIGIN_NUDGE * 0.5f;        // old tfar (dist >= 0.001 culled above)
+                                slot->testAll = qfalse;
+                                slot->applyColorFilter = qfalse;
+                                slot->normalValid = qtrue;
+                                slot->texelIdx = k_dst;
+                                slot->ssIdx = 0;
+                                slot->cont.light = NULL;
+                                VectorCopy(rayDir, slot->cont.dir);
+                                if (game->deluxeMap) {
+                                    float clampCos = cosDst < 0.01f ? 0.01f : cosDst;
+                                    VectorScale(em->color, formFactorBase / clampCos, slot->cont.irradiance);
+                                } else {
+                                    VectorScale(em->color, formFactorBase, slot->cont.irradiance);
+                                }
+                                slot->cont.angle = cosDst;
+                                slot->cont.isGlow = qfalse;
+                                slot->cont.familyCount = 1;
+                            }
                             else
                             {
                                 #pragma omp atomic
@@ -877,26 +888,7 @@ static void RadiosityIntegrateVertexSurface(int surfIdx) {
                 // path has no deluxe accumulators (the old accumulate passed
                 // NULL/NULL and 0.0f).
                 {
-                    lightTicket_t t;
                     lightTicket_t *slot;
-                    memset(&t, 0, sizeof(t));
-                    t.light = NULL;
-                    VectorCopy(dst, t.origin);
-                    VectorCopy(em->center, t.end);
-                    VectorCopy(dstNormal, t.normal);
-                    t.nearClip = RAD_ORIGIN_NUDGE * 0.5f;              // old RadVisCheck tnear
-                    t.farClip = dist - RAD_ORIGIN_NUDGE * 0.5f;        // old tfar (dist >= 0.001 culled above)
-                    t.testAll = qfalse;
-                    t.applyColorFilter = qfalse;
-                    t.normalValid = qtrue;
-                    t.texelIdx = vIdx;
-                    t.ssIdx = 0;
-                    t.cont.light = NULL;
-                    VectorCopy(rayDir, t.cont.dir);
-                    VectorScale(em->color, formFactorBase, t.cont.irradiance);
-                    t.cont.angle = cosDst;
-                    t.cont.isGlow = qfalse;
-                    t.cont.familyCount = 1;
                     if (batch.count >= batch.capacity)
                     {
                         int fn = TicketBatch_FlushTraces(&batch, &tw);
@@ -904,9 +896,27 @@ static void RadiosityIntegrateVertexSurface(int surfIdx) {
                                                              accum, accum, accum,
                                                              qfalse, 0.0f);
                     }
-                    slot = TicketBatch_Append(&batch);
+                    slot = TicketBatch_AppendZeroed(&batch);
                     if (slot)
-                        *slot = t;
+                    {
+                        slot->light = NULL;
+                        VectorCopy(dst, slot->origin);
+                        VectorCopy(em->center, slot->end);
+                        VectorCopy(dstNormal, slot->normal);
+                        slot->nearClip = RAD_ORIGIN_NUDGE * 0.5f;              // old RadVisCheck tnear
+                        slot->farClip = dist - RAD_ORIGIN_NUDGE * 0.5f;        // old tfar (dist >= 0.001 culled above)
+                        slot->testAll = qfalse;
+                        slot->applyColorFilter = qfalse;
+                        slot->normalValid = qtrue;
+                        slot->texelIdx = vIdx;
+                        slot->ssIdx = 0;
+                        slot->cont.light = NULL;
+                        VectorCopy(rayDir, slot->cont.dir);
+                        VectorScale(em->color, formFactorBase, slot->cont.irradiance);
+                        slot->cont.angle = cosDst;
+                        slot->cont.isGlow = qfalse;
+                        slot->cont.familyCount = 1;
+                    }
                     else
                     {
                         #pragma omp atomic
@@ -957,7 +967,7 @@ static void RadiosityVoxelize(const float *srcFloats, const float *srcDeluxe, co
 
     for (int s = 0; s < numDrawSurfaces; s++) {
         dsurface_t *ds = &drawSurfaces[s];
-        shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+        shaderInfo_t *si = localSurfaces[s].si; // cached base shader
 
         if (ds->lightmapNum[0] < 0) continue;
         if (si->surfaceFlags & SURF_SKY) continue;
@@ -1211,6 +1221,7 @@ static void TicketConsumeRadiosityGridProbes(lightTicket_t *tickets, int n,
                                              vec3_t accumColor, int *hits)
 {
     int i;
+    long long contributed = 0, blocked = 0, rejected = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -1226,22 +1237,25 @@ static void TicketConsumeRadiosityGridProbes(lightTicket_t *tickets, int n,
             {
                 VectorAdd(accumColor, hitColor, accumColor);
                 (*hits)++;
-
-                #pragma omp atomic
-                c_ticketsContributed++;
+                contributed++;
             }
             else
             {
-                #pragma omp atomic
-                c_ticketsBlocked++;
+                blocked++;
             }
         }
         else
         {
-            #pragma omp atomic
-            c_ticketsRejected++;
+            rejected++;
         }
     }
+
+    #pragma omp atomic
+    c_ticketsContributed += contributed;
+    #pragma omp atomic
+    c_ticketsBlocked += blocked;
+    #pragma omp atomic
+    c_ticketsRejected += rejected;
 }
 
 static void RadiosityIntegrateGridThread(int num) {
@@ -1308,21 +1322,19 @@ static void RadiosityIntegrateGridThread(int num) {
         // outcome (voxel sample at the hit point). t->dir carries the probe
         // direction (the consume derives invDir from it).
         {
-            lightTicket_t t;
-            lightTicket_t *slot;
-            memset(&t, 0, sizeof(t));
-            t.light = NULL;
-            VectorCopy(origin, t.origin);
-            VectorCopy(end, t.end);
-            VectorCopy(dir, t.dir);
-            t.testAll = qtrue;               // closest-hit: needs trace.hit
-            t.applyColorFilter = qfalse;
-            t.normalValid = qtrue;
-            t.texelIdx = num;
-            t.ssIdx = i;
-            slot = TicketBatch_Append(&batch);
+            lightTicket_t *slot = TicketBatch_AppendZeroed(&batch);
             if (slot)
-                *slot = t;
+            {
+                slot->light = NULL;
+                VectorCopy(origin, slot->origin);
+                VectorCopy(end, slot->end);
+                VectorCopy(dir, slot->dir);
+                slot->testAll = qtrue;               // closest-hit: needs trace.hit
+                slot->applyColorFilter = qfalse;
+                slot->normalValid = qtrue;
+                slot->texelIdx = num;
+                slot->ssIdx = i;
+            }
             else
             {
                 #pragma omp atomic
@@ -1671,7 +1683,12 @@ void LightRadiosity(void) {
 
         const float *emitSource = (pnum == 1) ? lightFloats : radiosityFloats;
         _printf("  [emit]   ");
-        RadiosityEmit(emitSource, pnum == 1);
+        fflush(stdout);
+        {
+            double phaseStart = I_FloatTime();
+            RadiosityEmit(emitSource, pnum == 1);
+            _printf(" (%.0f seconds)\n", I_FloatTime() - phaseStart);
+        }
 
         memset(radiosityFloats, 0, (numLightBytes / 3) * sizeof(vec3_t));
         if (game->deluxeMap) {
@@ -1680,17 +1697,29 @@ void LightRadiosity(void) {
         }
         _printf("  [integrate]  ");
         fflush(stdout);
-        RunThreadsOnWeighted(numDrawSurfaces, numTotalLuxels, qtrue, RadiosityIntegrateThread);
-        _printf("done\n");
+        {
+            double phaseStart = I_FloatTime();
+            RunThreadsOnWeighted(numDrawSurfaces, numTotalLuxels, qtrue, RadiosityIntegrateThread);
+            _printf("done (%.0f seconds)\n", I_FloatTime() - phaseStart);
+        }
 
-        RadiosityVoxelize(radiosityFloats, radiosityDeluxeFloats, radiosityEnergyFloats);
+        {
+            double phaseStart = I_FloatTime();
+            RadiosityVoxelize(radiosityFloats, radiosityDeluxeFloats, radiosityEnergyFloats);
+            _printf("  [voxelize]   (%.0f seconds)\n", I_FloatTime() - phaseStart);
+        }
 
-        
+
         _printf("  [reconstruct] Fill ");
         fflush(stdout);
-        RunThreadsOnWeighted(numDrawSurfaces, numTotalLuxels, qtrue, RadiosityReconstructThread);
-        _printf("done\n");
+        {
+            double phaseStart = I_FloatTime();
+            RunThreadsOnWeighted(numDrawSurfaces, numTotalLuxels, qtrue, RadiosityReconstructThread);
+            _printf("done (%.0f seconds)\n", I_FloatTime() - phaseStart);
+        }
 
+        {
+            double phaseStart = I_FloatTime();
         if (game->deluxeMap) {
             for (int i = 0; i < numLightBytes / 3; i++) {
                 if (lightAlphaMask && !lightAlphaMask[i]) continue;
@@ -1706,6 +1735,8 @@ void LightRadiosity(void) {
             for (int i = 0; i < numLightBytes / 3; i++) VectorAdd(accumRadiosityFloats + i * 3, radiosityFloats + i * 3, accumRadiosityFloats + i * 3);
         }
         Q_Free(g_emitters); g_emitters = NULL; g_numEmitters = 0;
+        _printf("  [merge]      (%.0f seconds)\n", I_FloatTime() - phaseStart);
+        }
         _printf("  Pass %d complete (%.0f seconds)\n\n", pnum, I_FloatTime() - passStart);
     }
 

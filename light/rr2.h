@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 /* Phase 12 state flags (see studies/phase12_rr2_dispatcher_plan.md §4.1). */
-extern qboolean rr2Enabled;      /* user toggle (-rr2), default qtrue   */
+extern qboolean rr2Enabled;      /* user toggle (-rr2), default qfalse; 1 = opt-in production dispatch */
 extern qboolean rr2VerifyActive; /* -rr2verify requested (validation)   */
 extern qboolean rr2ContextReady; /* shared RR2 API object created       */
 extern qboolean rr2SceneReady;   /* unified RR2 mesh committed          */

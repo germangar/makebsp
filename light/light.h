@@ -142,6 +142,7 @@ extern long long c_rr2Passes;
 extern long long c_rr2Continuations;
 extern long long c_rr2MaxDepthReached;
 extern long long c_rr2OverflowFallbacks;
+extern long long c_rr2ThrashFallbacks;
 extern long long c_rr2InvalidShapeIds;
 extern long long c_rr2InvalidPrimIds;
 extern long long c_rr2MismatchesPassSolid;
@@ -446,6 +447,7 @@ typedef struct
 	// sidecar data
 	float smoothingRadius;
     shaderInfo_t *si_override;
+    shaderInfo_t *si; // cached base shader for dshaders[shaderNum] (no override)
 
     // vertex color & alpha override
     qboolean overrideVertexColor;
@@ -492,6 +494,17 @@ typedef struct
 // they are unused until the Phase 3 conversion of TraceLights().
 // ---------------------------------------------------------------------------
 
+/*
+ * Compile-time Gate C dump switch. The dump code lives in light_trace.c; the
+ * per-ticket storage below is only needed when the dump is enabled. Move the
+ * default here so every translation unit agrees on sizeof(lightTicket_t).
+ * Builds may override with -DRR2_VERIFY_DUMP=1, but only GLOBALLY: the flag
+ * changes the ticket layout, so a per-file define would corrupt the batch.
+ */
+#ifndef RR2_VERIFY_DUMP
+#define RR2_VERIFY_DUMP 0
+#endif
+
 typedef struct lightTicket_s {
 	const light_t *light;          // NULL => sun ticket
 	int            texelIdx;       // (i,j) in the surface sample grid (fold target)
@@ -517,10 +530,13 @@ typedef struct lightTicket_s {
 	float          nearClip;       // Phase 5: custom ray range (<= 0 = standard)
 	float          farClip;        // Phase 5: custom ray range (<= 0 = standard)
 
+#if RR2_VERIFY_DUMP
 	/*
 	 * Phase 12 Gate C debug: per-ticket filter decision chain, written by the
 	 * Embree AlphaFilter and read by the RR2 verify dump. Behavior-neutral:
-	 * pure bookkeeping, never affects tracing or accumulation.
+	 * pure bookkeeping, never affects tracing or accumulation. Compiled out
+	 * by default (RR2_VERIFY_DUMP 0): the dump is disabled, and the ~120
+	 * bytes per ticket matter across the billions of tickets a map emits.
 	 */
 	int            dbgFilterCount;
 	int            dbgFilterGeom[4];
@@ -528,6 +544,7 @@ typedef struct lightTicket_s {
 	float          dbgFilterU[4];
 	float          dbgFilterV[4];
 	float          dbgFilterAfter[4][3];
+#endif
 } lightTicket_t;
 
 #define TICKET_BATCH 4096
@@ -536,10 +553,12 @@ typedef struct lightTicketBatch_s {
 	lightTicket_t *tickets;   // Q_Alloc'd by Init, freed by Free
 	int            count;     // tickets currently buffered
 	int            capacity;  // fixed by Init (no growth in this phase)
+	long long      generated; // appends since the last FlushTraces (counter batching)
 } lightTicketBatch_t;
 
 void            TicketBatch_Init(lightTicketBatch_t *batch, int capacity);
 lightTicket_t  *TicketBatch_Append(lightTicketBatch_t *batch); // NULL when full
+lightTicket_t  *TicketBatch_AppendZeroed(lightTicketBatch_t *batch); // NULL when full; slot is zeroed
 int             TicketBatch_FlushTraces(lightTicketBatch_t *batch, traceWork_t *tw); // returns count traced
 int             TicketBatch_FlushTracesRange(lightTicketBatch_t *batch, int first, int count, traceWork_t *tw); // no count reset
 void            TicketBatch_Free(lightTicketBatch_t *batch);
@@ -550,6 +569,9 @@ void            PrintTicketSummary(const char *stageTag); // Phase 5: shared tic
 extern long long c_ticketsGenerated, c_ticketsSubmitted, c_ticketsBlocked;
 extern long long c_ticketsContributed, c_ticketsRejected, c_ticketGroups;
 extern long long c_ticketFlushes, c_groupOverflowGrow, c_ticketsDropped;
+extern long long c_pointInSolidCalls, c_boxInSolidCalls;
+extern long long c_boxInOpaqueDetailCalls;
+extern double c_traceSeconds;
 extern long long c_gridCapSkips, c_ticketStrandWarnings, c_ticketAppendWarnings;
 extern long long c_texelDoubleFoldWarnings;
 extern long long c_packetUnmappedLanes;

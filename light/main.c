@@ -38,7 +38,7 @@ extern tonemap_t tonemapMode;
 qboolean g_fast = qfalse;
 
 qboolean directonly = qfalse;
-qboolean rr2Enabled = qtrue;
+qboolean rr2Enabled = qfalse;
 qboolean rr2VerifyActive = qfalse;
 
 /*
@@ -938,7 +938,7 @@ int main(int argc, char **argv) {
                 "Switches:\n"
                 "   v              = verbose output\n"
                 "   opencl <0|1>   = enable (1, default) or disable (0) GPU acceleration\n"
-                "   rr2 <0|1>      = enable (1, default) or disable (0) RadeonRays 2.0\n"
+                "   rr2 <0|1>      = enable (1) or disable (0, default) RadeonRays 2.0 dispatch\n"
                 "   threads <X>    = set number of threads to X\n"
                 "   area <V>       = set the area light scale to V\n"
                 "   -nodirect      = skip direct lighting passes\n");

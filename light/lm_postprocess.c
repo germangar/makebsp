@@ -1276,6 +1276,7 @@ typedef struct {
 static void TicketConsumeSmoothVisTickets(lightTicket_t *tickets, int n, byte *vis, int *notVisible)
 {
     int i;
+    long long contributed = 0, blocked = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -1288,15 +1289,18 @@ static void TicketConsumeSmoothVisTickets(lightTicket_t *tickets, int n, byte *v
                 vis[t->texelIdx] = 1;
                 (*notVisible)--;
             }
-            #pragma omp atomic
-            c_ticketsContributed++;
+            contributed++;
         }
         else
         {
-            #pragma omp atomic
-            c_ticketsBlocked++;
+            blocked++;
         }
     }
+
+    #pragma omp atomic
+    c_ticketsContributed += contributed;
+    #pragma omp atomic
+    c_ticketsBlocked += blocked;
 }
 static void SmoothGridAmbient(void) {
     if (lightgridSmoothAmbient <= 0.0f || lightgridSmoothAmbientPasses <= 0) return;
@@ -1401,7 +1405,11 @@ static void SmoothGridAmbient(void) {
             }
 
             lightTicketBatch_t batch;
-            TicketBatch_Init(&batch, 256);
+            /* Capacity raised to TICKET_BATCH for RR2 dispatch efficiency
+             * (see radiosity.c RADIOSITY_TICKET_BATCH note); the mid-round
+             * consume is decision-neutral (audit §7.3.2) regardless of
+             * flush timing. */
+            TicketBatch_Init(&batch, TICKET_BATCH);
 
             for (int t = 0; t < 5 && notVisible > 0; t++) {
                 int appended = 0;
@@ -1420,20 +1428,18 @@ static void SmoothGridAmbient(void) {
                         TicketConsumeSmoothVisTickets(batch.tickets, fn, candVis, &notVisible);
                     }
                     {
-                        lightTicket_t tk;
-                        lightTicket_t *slot;
-                        memset(&tk, 0, sizeof(tk));
-                        tk.light = NULL;
-                        VectorCopy(origin, tk.origin);
-                        VectorCopy(target, tk.end);
-                        tk.testAll = qfalse;
-                        tk.applyColorFilter = qfalse;
-                        tk.normalValid = qtrue;
-                        tk.texelIdx = s;
-                        tk.ssIdx = 0;
-                        slot = TicketBatch_Append(&batch);
+                        lightTicket_t *slot = TicketBatch_AppendZeroed(&batch);
                         if (slot)
-                            *slot = tk;
+                        {
+                            slot->light = NULL;
+                            VectorCopy(origin, slot->origin);
+                            VectorCopy(target, slot->end);
+                            slot->testAll = qfalse;
+                            slot->applyColorFilter = qfalse;
+                            slot->normalValid = qtrue;
+                            slot->texelIdx = s;
+                            slot->ssIdx = 0;
+                        }
                         else
                         {
                             #pragma omp atomic
@@ -1602,7 +1608,11 @@ static void SmoothGridDirect(void) {
             }
 
             lightTicketBatch_t batch;
-            TicketBatch_Init(&batch, 256);
+            /* Capacity raised to TICKET_BATCH for RR2 dispatch efficiency
+             * (see radiosity.c RADIOSITY_TICKET_BATCH note); the mid-round
+             * consume is decision-neutral (audit §7.3.2) regardless of
+             * flush timing. */
+            TicketBatch_Init(&batch, TICKET_BATCH);
 
             for (int t = 0; t < 5 && notVisible > 0; t++) {
                 int appended = 0;
@@ -1620,20 +1630,18 @@ static void SmoothGridDirect(void) {
                         TicketConsumeSmoothVisTickets(batch.tickets, fn, candVis, &notVisible);
                     }
                     {
-                        lightTicket_t tk;
-                        lightTicket_t *slot;
-                        memset(&tk, 0, sizeof(tk));
-                        tk.light = NULL;
-                        VectorCopy(origin, tk.origin);
-                        VectorCopy(target, tk.end);
-                        tk.testAll = qfalse;
-                        tk.applyColorFilter = qfalse;
-                        tk.normalValid = qtrue;
-                        tk.texelIdx = s;
-                        tk.ssIdx = 0;
-                        slot = TicketBatch_Append(&batch);
+                        lightTicket_t *slot = TicketBatch_AppendZeroed(&batch);
                         if (slot)
-                            *slot = tk;
+                        {
+                            slot->light = NULL;
+                            VectorCopy(origin, slot->origin);
+                            VectorCopy(target, slot->end);
+                            slot->testAll = qfalse;
+                            slot->applyColorFilter = qfalse;
+                            slot->normalValid = qtrue;
+                            slot->texelIdx = s;
+                            slot->ssIdx = 0;
+                        }
                         else
                         {
                             #pragma omp atomic

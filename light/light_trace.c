@@ -71,6 +71,7 @@ long long c_rr2Passes;
 long long c_rr2Continuations;
 long long c_rr2MaxDepthReached;
 long long c_rr2OverflowFallbacks;
+long long c_rr2ThrashFallbacks;
 long long c_rr2InvalidShapeIds;
 long long c_rr2InvalidPrimIds;
 long long c_rr2MismatchesPassSolid;
@@ -140,7 +141,7 @@ void InitTracingGeometry(void)
 
         // don't make surfaces for transparent objects
         // because we want light to pass through them
-        shaderInfo_t *si = ShaderInfoForShader(dshaders[dsurf->shaderNum].shader);
+        shaderInfo_t *si = localSurfaces[i].si; // cached base shader
         if ((si->contents & CONTENTS_TRANSLUCENT) &&
             !(si->surfaceFlags & (SURF_ALPHASHADOW | SURF_LIGHTFILTER)))
         {
@@ -472,7 +473,9 @@ void AlphaFilter(const struct RTCFilterFunctionNArguments *args)
         // emulation, lane compaction, and N mismatch — the callback lane
         // index is NOT a safe ticket key). NULL table = scalar caller.
         float *filterTarget;
+#if RR2_VERIFY_DUMP
         lightTicket_t *capTicket = NULL;   /* Phase 12 debug: chain capture */
+#endif
         if (mcontext->ticketLanes)
         {
             unsigned int id = RTCRAYN_ID(args->ray, laneCount, lane);
@@ -489,7 +492,9 @@ void AlphaFilter(const struct RTCFilterFunctionNArguments *args)
                 c_packetUnmappedLanes++;
                 continue;
             }
+#if RR2_VERIFY_DUMP
             capTicket = ticket;
+#endif
             filterTarget = ticket->trace.filter;
         }
         else
@@ -500,8 +505,10 @@ void AlphaFilter(const struct RTCFilterFunctionNArguments *args)
             // at a ticket-embedded trace in every tw != NULL scalar caller
             // (the fallback re-trace writes into the ticket's own trace for
             // this reason), so the member-offset recovery below is valid.
+#if RR2_VERIFY_DUMP
             if (tw && tw->trace)
                 capTicket = (lightTicket_t *)((char *)tw->trace - offsetof(lightTicket_t, trace));
+#endif
             filterTarget = (tw && tw->trace) ? tw->trace->filter : NULL;
         }
 
@@ -516,7 +523,7 @@ void AlphaFilter(const struct RTCFilterFunctionNArguments *args)
         if (geomID < (unsigned int)numDrawSurfaces)
         {
             dsurface_t *ds = &drawSurfaces[geomID];
-            shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+            shaderInfo_t *si = localSurfaces[geomID].si; // cached base shader
             qboolean reject;
 
             if (filterTarget)
@@ -874,7 +881,7 @@ so the RR2 classifier must not run AlphaDecision() for it.
 */
 static unsigned char Rr2SurfaceNeedsFilter(int geomId)
 {
-    shaderInfo_t *si = ShaderInfoForShader(dshaders[drawSurfaces[geomId].shaderNum].shader);
+    shaderInfo_t *si = localSurfaces[geomId].si; // cached base shader
 
     if (si->surfaceFlags & (SURF_ALPHASHADOW | SURF_LIGHTFILTER))
         return 1;
@@ -1309,6 +1316,8 @@ BoxInSolid_r
 */
 qboolean BoxInSolid_r(vec3_t mins, vec3_t maxs, int node)
 {
+    c_boxInSolidCalls++; /* profiling: approximate count, benign races */
+
     while (node >= 0)
     {
         dnode_t *dnode = &dnodes[node];
@@ -1400,6 +1409,8 @@ qboolean PointInSolid_r(vec3_t start, int node)
     dnode_t *dnode;
     dplane_t *dplane;
     double front;
+
+    c_pointInSolidCalls++; /* profiling: approximate count, benign races */
 
     while (node >= 0)
     {
@@ -1495,7 +1506,9 @@ int BoxInOpaqueDetail(vec3_t start, float margin)
     int leafNum = PointInLeafNum(start);
     int i, j;
     qboolean hitTrisoup = qfalse;
-    
+
+    c_boxInOpaqueDetailCalls++; /* profiling: approximate count, benign races */
+
     // Check all brushes in this leaf
     for (i = 0; i < dleafs[leafNum].numLeafBrushes; i++)
     {
@@ -1612,7 +1625,7 @@ qboolean PointInTrisoup(vec3_t origin, vec3_t normal)
                 return qfalse;
             }
 
-            shaderInfo_t *si = ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+            shaderInfo_t *si = localSurfaces[rayhit.hit.geomID].si; // cached base shader
             if (si)
             {
                 if ((si->surfaceFlags & (SURF_NODRAW | SURF_SKY | SURF_NONSOLID)) ||
@@ -1838,8 +1851,12 @@ static void TraceLineBatchEmbreePacket(lightTicket_t *tickets, int first, int co
 
 void TraceLineBatchEmbree(lightTicket_t *tickets, int first, int count, traceWork_t *tw)
 {
+    double traceStart;
+
     if (count <= 0)
         return;
+
+    traceStart = I_FloatTime();
 
 #if RR2_ENABLE_DISPATCH
     /* Phase 12 12.4 (plan §4.5): production dispatch replaces the Embree
@@ -1909,6 +1926,8 @@ void TraceLineBatchEmbree(lightTicket_t *tickets, int first, int count, traceWor
             TraceLineBatchRR2Verify(tickets, first, count, tw);
         }
     }
+
+    c_traceSeconds += I_FloatTime() - traceStart; /* profiling: wall time inside the tracing call */
 }
 
 static void TraceLineBatchEmbreePacket(lightTicket_t *tickets, int first, int count, traceWork_t *tw, int packetWidth)
@@ -2269,6 +2288,7 @@ static void Rr2RunTicketBatchCore(lightTicket_t *tickets, int first, int count,
     int activeCount = 0;
     qboolean queryFailed = qfalse;
     int passIdx;
+    int *lastGeomArr;
 
     /* Per-call transient storage. malloc/free is deliberately used (not
      * Q_Alloc) so the allocation/free pair is unconditionally correct
@@ -2285,13 +2305,14 @@ static void Rr2RunTicketBatchCore(lightTicket_t *tickets, int first, int count,
     degenerateArr = (qboolean *)malloc((size_t)localCount * sizeof(qboolean));
     fallbackArr = (qboolean *)malloc((size_t)localCount * sizeof(qboolean));
     subNearArr = (qboolean *)malloc((size_t)localCount * sizeof(qboolean));
+    lastGeomArr = (int *)malloc((size_t)localCount * sizeof(int));
     activeList  = (int *)malloc((size_t)localCount * sizeof(int));
     rayBuf      = (rr2_ray_t *)malloc((size_t)localCount * sizeof(rr2_ray_t));
     hitBuf      = (rr2_hit_t *)malloc((size_t)localCount * sizeof(rr2_hit_t));
 
     if (!res || !dirArr || !farArr || !curOrigin || !curMaxT ||
         !traveled || !hitDist || !resolvedArr || !blockedArr ||
-        !degenerateArr || !fallbackArr || !subNearArr ||
+        !degenerateArr || !fallbackArr || !subNearArr || !lastGeomArr ||
         !activeList || !rayBuf || !hitBuf)
     {
         Error("RR2 dispatcher: failed to allocate per-batch storage "
@@ -2326,6 +2347,7 @@ static void Rr2RunTicketBatchCore(lightTicket_t *tickets, int first, int count,
         res[i].filter[1] = 1.0f;
         res[i].filter[2] = 1.0f;
         res[i].hitFraction = 1.0f;
+        lastGeomArr[i] = -1; /* no previous-pass geometry yet */
 #if RR2_VERIFY_DUMP
         res[i].filterChainCount = 0;
 #endif
@@ -2457,18 +2479,31 @@ static void Rr2RunTicketBatchCore(lightTicket_t *tickets, int first, int count,
              * SAME triangle at grazing incidence (re-hit distance =
              * eps/sin(theta), which can exceed the near clip). The chains
              * showed the same prim hit twice with u/v ~4 ulps apart and the
-             * filter = tint^2. A pass >= 1 hit below the near clip is either
-             * such a stuck-advance re-hit or a genuinely close surface —
-             * both fall back to the scalar path, which is bit-identical to
-             * Embree either way (over-fallback is safe, only slower).
+             * filter = tint^2.
+             *
+             * wfdm3 Gate D finding (perf): the BAND differs by pass. Pass 0
+             * uses the ticket near clip (semantics: Embree near-clips those
+             * hits, scalar is required). For pass >= 1 the full near-clip
+             * band is over-conservative — the re-hit signature is a hit at
+             * ~ZERO distance (the origin never actually moved; dumps showed
+             * temp=0 / temp=-0), NOT a hit merely below tnear. A hit beyond
+             * the advance epsilon after a real advance is a legitimate RR2
+             * decision (the floor-graze class), not a clip-semantics case.
+             * Radiosity emitter tickets live right on geometry, so the wide
+             * band tripped on 4.5% of 1.09B tickets = 48.8M double-cost
+             * scalar re-traces. Narrowing the pass >= 1 band to the advance
+             * epsilon keeps the stuck-advance protection (temp ~ 0 always
+             * falls back) while eliminating the false positives.
              */
             if (h->shapeid >= 0 && h->primid >= 0 &&
                 h->primid < rr2FaceCount)
             {
                 lightTicket_t *tn = &tickets[first + li];
-                float tnear = tn->nearClip > 0.0f ? tn->nearClip : 0.0001f;
+                float band = (passIdx == 0)
+                                 ? (tn->nearClip > 0.0f ? tn->nearClip : 0.0001f)
+                                 : RR2_CONTINUATION_EPSILON;
 
-                if (h->uvwt[3] < tnear)
+                if (h->uvwt[3] < band)
                 {
                     #pragma omp atomic
                     c_rr2SubNearFallbacks++;
@@ -2477,11 +2512,11 @@ static void Rr2RunTicketBatchCore(lightTicket_t *tickets, int first, int count,
                     if (s_rr2SubNearDumpCount < 16)
                     {
                         s_rr2SubNearDumpCount++;
-                        _printf("RR2 sub-near fallback: pass=%d testAll=%d near=%.6f "
+                        _printf("RR2 sub-near fallback: pass=%d testAll=%d band=%.9g "
                                 "far=%.6f temp=%.9g origin=(%.3f %.3f %.3f) "
                                 "end=(%.3f %.3f %.3f)\n",
                                 passIdx,
-                                tn->testAll, tnear, tn->farClip,
+                                tn->testAll, band, tn->farClip,
                                 h->uvwt[3],
                                 tn->origin[0], tn->origin[1], tn->origin[2],
                                 tn->end[0], tn->end[1], tn->end[2]);
@@ -2543,7 +2578,7 @@ static void Rr2RunTicketBatchCore(lightTicket_t *tickets, int first, int count,
                     {
                         dsurface_t *ds = &drawSurfaces[desc->geomId];
                         shaderInfo_t *si =
-                            ShaderInfoForShader(dshaders[ds->shaderNum].shader);
+                            localSurfaces[desc->geomId].si; // cached base shader
                         int patchshadowsFlag = tw ? tw->patchshadows : patchshadows;
 
                         reject = AlphaDecision(
@@ -2579,6 +2614,32 @@ static void Rr2RunTicketBatchCore(lightTicket_t *tickets, int first, int count,
                 if (reject)
                 {
                     float adv;
+
+                    /*
+                     * wfdm3 Gate D finding (perf): a continuation that re-hits
+                     * the SAME geometry it just advanced past is a ray
+                     * SKIMMING the surface (or ping-ponging between the two
+                     * triangles of a quad) — per-pass progress is ~epsilon
+                     * and the run measured maxDepth=3038 with ambient at
+                     * 12,554 s vs 495 s on the scalar path. A ray legitimately
+                     * crossing two separate filtered surfaces of the same
+                     * drawsurf also lands here, which is SAFE: the scalar
+                     * re-trace is bit-identical to Embree, only slower — the
+                     * same trade as the sub-near band. Two passes is the
+                     * cheapest unambiguous signature; anything deeper is
+                     * thrash.
+                     */
+                    if (lastGeomArr[li] == (int)desc->geomId)
+                    {
+                        #pragma omp atomic
+                        c_rr2ThrashFallbacks++;
+
+                        resolvedArr[li] = qtrue;
+                        blockedArr[li] = qfalse;
+                        subNearArr[li] = qtrue; /* scalar re-trace below */
+                        continue;
+                    }
+                    lastGeomArr[li] = (int)desc->geomId;
 
                     hitDist[li] = h->uvwt[3];
                     adv = hitDist[li] + RR2_CONTINUATION_EPSILON;
@@ -2860,7 +2921,7 @@ static void Rr2RunTicketBatchCore(lightTicket_t *tickets, int first, int count,
                         {
                             dsurface_t *fds = &drawSurfaces[lastGeom];
                             shaderInfo_t *fsi =
-                                ShaderInfoForShader(dshaders[fds->shaderNum].shader);
+                                localSurfaces[lastGeom].si; // cached base shader
                             float st0[2], st1[2], st2[2];
                             qboolean stOk = qfalse;
 
@@ -3006,6 +3067,7 @@ static void Rr2RunTicketBatchCore(lightTicket_t *tickets, int first, int count,
     free(degenerateArr); degenerateArr = NULL;
     free(fallbackArr); fallbackArr = NULL;
     free(subNearArr);  subNearArr = NULL;
+    free(lastGeomArr); lastGeomArr = NULL;
     free(activeList);  activeList = NULL;
     free(rayBuf);      rayBuf = NULL;
     free(hitBuf);      hitBuf = NULL;
@@ -3043,6 +3105,14 @@ Called once after LightMain() completes (all ticket stages done).
 */
 void PrintRR2StageSummary(const char *stageTag)
 {
+    /* Silent unless RR2 is actually in play: a default Embree run would
+     * otherwise print four all-zero lines per stage. Verify mode
+     * (-rr2verify) and production dispatch (c_rr2TicketsDispatched > 0)
+     * always print — the per-stage lines are the Gate C evidence, so they
+     * are deliberately NOT gated behind -v. */
+    if (!rr2VerifyActive && c_rr2TicketsDispatched == 0)
+        return;
+
     _printf("RR2 verify %s: dispatched=%lld passes=%lld subNearFallbacks=%lld "
             "solid=%lld filter=%lld frac=%lld hit=%lld "
             "maxDelta(frac=%.3g hitUnits=%.3g)\n",
@@ -3066,12 +3136,12 @@ void PrintRR2VerificationSummary(void)
 {
     _printf("RR2 verify: dispatched=%lld passes=%lld continuations=%lld "
             "maxDepth=%lld overflow=%lld invalidShape=%lld invalidPrim=%lld "
-            "queryFail=%lld subNearFallbacks=%lld "
+            "queryFail=%lld subNearFallbacks=%lld thrashFallbacks=%lld "
             "mismatches(solid=%lld filter=%lld frac=%lld hit=%lld)\n",
             c_rr2TicketsDispatched, c_rr2Passes, c_rr2Continuations,
             c_rr2MaxDepthReached, c_rr2OverflowFallbacks,
             c_rr2InvalidShapeIds, c_rr2InvalidPrimIds, c_rr2QueryFailures,
-            c_rr2SubNearFallbacks,
+            c_rr2SubNearFallbacks, c_rr2ThrashFallbacks,
             c_rr2MismatchesPassSolid, c_rr2MismatchesFilter,
             c_rr2MismatchesHitFraction, c_rr2MismatchesHit);
 
