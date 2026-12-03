@@ -970,6 +970,18 @@ void SetPakExtension(const char *ext) {
   g_pakExtPrimary[sizeof(g_pakExtPrimary) - 1] = '\0';
 }
 
+/*
+Package-DIR extension derived from the primary package extension:
+strip the leading dot, append "dir". ".pk3" -> ".pk3dir",
+".dpk" -> ".dpkdir". Always includes the leading dot.
+*/
+void GetPakDirExtension(char *out, size_t cap) {
+  const char *base = g_pakExtPrimary;
+  if (base[0] == '.')
+    base++;
+  snprintf(out, cap, ".%sdir", base);
+}
+
 #ifndef _WIN32
 static bool HasPakExtensionCI(const char *name, const char *ext) {
   size_t nlen = strlen(name), elen = strlen(ext);
@@ -1084,6 +1096,27 @@ void ClosePakFile(void) {
   CleanUpPakDirs();
 }
 
+/*
+Suffix compare, case-insensitive. Used to keep "*.pk3dir" entries out of
+the archive scan: Windows _findfirst matches "*.pk3" against the 8.3
+short name of a ".pk3dir" directory (e.g. WFD M3~1.PK3), so the long
+name must be filtered explicitly.
+*/
+static bool SuffixIsCI(const char *name, const char *suffix) {
+  size_t nlen = strlen(name), slen = strlen(suffix);
+  if (slen == 0 || nlen < slen)
+    return false;
+  const char *tail = name + nlen - slen;
+  for (size_t i = 0; i < slen; i++) {
+    char c = tail[i];
+    if (c >= 'A' && c <= 'Z')
+      c += 32;
+    if (c != suffix[i])
+      return false;
+  }
+  return true;
+}
+
 void InitPakFile(const char *pBasePath, const char *pName) {
   char normalizedBasePath[1024];
   strncpy(normalizedBasePath, pBasePath, sizeof(normalizedBasePath) - 1);
@@ -1105,6 +1138,8 @@ void InitPakFile(const char *pBasePath, const char *pName) {
     int numPk3s = 0;
     const char *scanExts[2] = { g_pakExtPrimary, ".pk3" };
     int numScanExts = (strcmp(g_pakExtPrimary, ".pk3") != 0) ? 2 : 1;
+    char pakDirExt[32];
+    GetPakDirExtension(pakDirExt, sizeof(pakDirExt));
 
     for (int pat = 0; pat < numScanExts; pat++) {
       Str strPath(normalizedBasePath);
@@ -1125,6 +1160,8 @@ void InitPakFile(const char *pBasePath, const char *pName) {
       if (handle == -1)
         continue;
       do {
+        if (SuffixIsCI(fileinfo.name, pakDirExt))
+          continue; // pk3dir: not an archive (8.3 short names would match "*.pk3")
         if (numPk3s < 1024) {
           pk3Files[numPk3s] = (char *)malloc(strlen(fileinfo.name) + 1);
           strcpy(pk3Files[numPk3s], fileinfo.name);
@@ -1161,7 +1198,11 @@ void InitPakFile(const char *pBasePath, const char *pName) {
       struct dirent *entry;
       char *pk3Files[1024];
       int numPk3s = 0;
+      char pakDirExt[32];
+      GetPakDirExtension(pakDirExt, sizeof(pakDirExt));
       while ((entry = readdir(dir)) != NULL) {
+        if (SuffixIsCI(entry->d_name, pakDirExt))
+          continue; // pk3dir: not an archive
         if (HasPakExtensionCI(entry->d_name, g_pakExtPrimary) || HasPakExtensionCI(entry->d_name, ".pk3")) {
           if (numPk3s < 1024) {
             pk3Files[numPk3s] = strdup(entry->d_name);

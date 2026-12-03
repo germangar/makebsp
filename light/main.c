@@ -432,6 +432,9 @@ int main(int argc, char **argv) {
 
     // Initialize game profile from JSON and CLI
     game = InitGame(argc, argv);
+    // Configure the VFS package scanner for the profile's primary package
+    // extension, matching makebsp (".pk3" fallback is internal to the scanner).
+    SetPakExtension(game->pakExtension);
     lightgridSmoothAmbient = game->lightgridSmoothAmbient;
     lightgridSmoothAmbientPasses = game->lightgridSmoothAmbientPasses;
     lightgridSmoothDirect = game->lightgridSmoothDirect;
@@ -973,7 +976,8 @@ int main(int argc, char **argv) {
     {
         int p;
         for (p = 0; p < numVFSPaths; p++)
-            InitPakFile(vfsPaths[p], NULL);
+            if (!VFS_IsPk3Dir(p))
+                InitPakFile(vfsPaths[p], NULL);
     }
 
     strcpy(source, ExpandArg(argv[i]));

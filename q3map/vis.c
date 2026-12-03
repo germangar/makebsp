@@ -1405,7 +1405,8 @@ int VisMain(int argc, char **argv)
     {
         int p;
         for (p = 0; p < numVFSPaths; p++)
-            InitPakFile(vfsPaths[p], NULL);
+            if (!VFS_IsPk3Dir(p))
+                InitPakFile(vfsPaths[p], NULL);
     }
 
     // load the bsp

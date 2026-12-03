@@ -1308,13 +1308,22 @@ void LoadShaderInfo(void)
 
     for (p = 0; p < numVFSPaths; p++)
     {
+        int c;
+
         if (p >= MAX_VFS_PATHS) break;
         if (!vfsPaths[p][0]) continue;
+
+        /*
+        pk3dir support (Phase C): pk3dir entries are not independent roots.
+        Each plain root scans: its own scripts/, then its pk3dirs' scripts/
+        (pk3dir shaders beat pak shaders), then the root's PAK files.
+        */
+        if (VFS_IsPk3Dir(p)) continue;
 
         strcpy(current_vfs_path, vfsPaths[p]);
 
         _printf("Scanning VFS path %d: %s\n", p, vfsPaths[p]);
-        
+
         // Loose files first
         start = numLoadedShaderFiles;
         if (!Q_ComposePath(searchPath, sizeof(searchPath), vfsPaths[p], "scripts/"))
@@ -1324,6 +1333,27 @@ void LoadShaderInfo(void)
         {
             _printf("  %d loose shader files parsed from %s\n", numLoadedShaderFiles - start, vfsPaths[p]);
         }
+
+        // Then this root's pk3dirs, still loose (their shaders must beat
+        // the root's pak shaders)
+        for (c = p + 1; c < numVFSPaths && VFS_ParentOf(c) == p; c++)
+        {
+            strcpy(current_vfs_path, vfsPaths[c]);
+
+            _printf("  Scanning pk3dir %d: %s\n", c, vfsPaths[c]);
+
+            start = numLoadedShaderFiles;
+            if (Q_ComposePath(searchPath, sizeof(searchPath), vfsPaths[c], "scripts/"))
+            {
+                Sys_ListFiles(searchPath, "*.shader", ShaderLooseCallback);
+                if (numLoadedShaderFiles > start)
+                {
+                    _printf("  %d loose shader files parsed from %s\n", numLoadedShaderFiles - start, vfsPaths[c]);
+                }
+            }
+        }
+
+        strcpy(current_vfs_path, vfsPaths[p]);
 
         // Then packed files
         start = numLoadedShaderFiles;

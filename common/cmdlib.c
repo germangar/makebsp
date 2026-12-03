@@ -271,8 +271,27 @@ char *va(const char *format, ...)
 
 char vfsPaths[MAX_VFS_PATHS][1024];
 int   numVFSPaths;
+/*
+W-pk3dir support: entries registered from a parent root's "*.pk3dir"
+subdirectories. vfsPathParent[i] is the plain root the pk3dir was found
+in (-1 for plain roots); vfsPathIsPk3Dir[i] marks them so consumers can
+slot them per-root (loose > pk3dir > pak) instead of treating them as
+independent roots.
+*/
+qboolean vfsPathIsPk3Dir[MAX_VFS_PATHS];
+int      vfsPathParent[MAX_VFS_PATHS];
 char  writedir[1024];
 char  executablePath[1024];
+
+qboolean VFS_IsPk3Dir(int idx)
+{
+    return (idx >= 0 && idx < numVFSPaths) ? vfsPathIsPk3Dir[idx] : qfalse;
+}
+
+int VFS_ParentOf(int idx)
+{
+    return (idx >= 0 && idx < numVFSPaths) ? vfsPathParent[idx] : -1;
+}
 
 /*
 ==============
@@ -327,6 +346,25 @@ void NormalizePath(char *path)
     }
 }
 
+/*
+pk3dir support: Sys_ListFiles' callback has no context parameter, so the
+discovered names are staged here (bounded) and consumed right after the
+call in AddVFSPath.
+*/
+#define MAX_PK3DIR_NAMES 64
+static char g_pk3DirNames[MAX_PK3DIR_NAMES][256];
+static int  g_pk3DirNameCount;
+
+static void CollectPk3DirName(const char *filename)
+{
+    if (g_pk3DirNameCount >= MAX_PK3DIR_NAMES)
+        return;
+    strncpy(g_pk3DirNames[g_pk3DirNameCount], filename,
+            sizeof(g_pk3DirNames[0]) - 1);
+    g_pk3DirNames[g_pk3DirNameCount][sizeof(g_pk3DirNames[0]) - 1] = '\0';
+    g_pk3DirNameCount++;
+}
+
 void AddVFSPath(const char *basePath, const char *gameDir)
 {
     if (numVFSPaths >= MAX_VFS_PATHS)
@@ -340,6 +378,29 @@ void AddVFSPath(const char *basePath, const char *gameDir)
     strncpy(buf, basePath, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
     NormalizePath(buf);
+
+    /*
+    pk3dir support: a "*.pk3dir" directory is content, not a search root.
+    Registering one directly as a root would also make it vfsPaths[0] and
+    hijack writedir. Reject it loudly so the argument gets fixed.
+    */
+    {
+        char pk3DirExt[32];
+        size_t len = strlen(buf);
+        GetPakDirExtension(pk3DirExt, sizeof(pk3DirExt));
+        if (len > 0 && buf[len - 1] == '/')
+        {
+            buf[len - 1] = '\0';
+            len--;
+        }
+        size_t extLen = strlen(pk3DirExt);
+        if (len >= extLen && !Q_stricmp(buf + len - extLen, pk3DirExt))
+        {
+            Error("AddVFSPath: \"%s\" is a %s (package directory), not a search root. "
+                  "Pass its parent directory instead.",
+                  buf, pk3DirExt + 1);
+        }
+    }
 
     if (gameDir && gameDir[0] && strcmp(gameDir, ".") != 0)
     {
@@ -384,8 +445,70 @@ void AddVFSPath(const char *basePath, const char *gameDir)
             return;
     }
 
+    vfsPathIsPk3Dir[numVFSPaths] = qfalse;
+    vfsPathParent[numVFSPaths] = -1;
     strcpy(vfsPaths[numVFSPaths], buf);
     numVFSPaths++;
+
+    /*
+    pk3dir support (Phase A): register every "*.pk3dir" entry of this root
+    as an additional VFS path, inserted right after the parent. Consumers
+    (vfsLoadFile/vfsFindFile/shaders.c) slot them per-root as
+    loose > pk3dir > pak; no nested mounts, no recursion.
+    */
+    {
+        char pk3DirExt[32];
+        char pattern[64];
+        GetPakDirExtension(pk3DirExt, sizeof(pk3DirExt));
+        snprintf(pattern, sizeof(pattern), "*%s", pk3DirExt);
+
+        g_pk3DirNameCount = 0;
+        Sys_ListFiles(buf, pattern, CollectPk3DirName);
+
+        int parentIndex = numVFSPaths - 1; // the root we just registered
+        int insertAt = numVFSPaths;        // right after the parent
+        for (int n = 0; n < g_pk3DirNameCount; n++)
+        {
+            char child[1024];
+            if (!Q_ComposePath(child, sizeof(child), buf, g_pk3DirNames[n]))
+                continue;
+            NormalizePath(child);
+
+            qboolean dup = qfalse;
+            for (int i = 0; i < numVFSPaths; i++)
+            {
+                if (!Q_stricmp(vfsPaths[i], child))
+                {
+                    dup = qtrue;
+                    break;
+                }
+            }
+            if (dup)
+                continue;
+
+            if (numVFSPaths >= MAX_VFS_PATHS)
+            {
+                _printf("WARNING: MAX_VFS_PATHS (%d) reached, ignoring pk3dir: %s\n",
+                        MAX_VFS_PATHS, child);
+                break;
+            }
+
+            // shift later entries up and insert after the parent
+            for (int i = numVFSPaths; i > insertAt; i--)
+            {
+                strcpy(vfsPaths[i], vfsPaths[i - 1]);
+                vfsPathIsPk3Dir[i] = vfsPathIsPk3Dir[i - 1];
+                vfsPathParent[i] = vfsPathParent[i - 1];
+            }
+            strcpy(vfsPaths[insertAt], child);
+            vfsPathIsPk3Dir[insertAt] = qtrue;
+            vfsPathParent[insertAt] = parentIndex;
+
+            _printf("    Found pk3dir: %s\n", child);
+            numVFSPaths++;
+            insertAt++;
+        }
+    }
 }
 
 void InitVFSWriteDir(void)
@@ -405,6 +528,9 @@ vfsFindFile
 
 Searches all VFS paths in priority order for a loose file.
 Returns 1 if found (writes full path to outFullPath). Returns 0 if not found.
+
+pk3dir support: same per-root slotting as vfsLoadFile — root loose first,
+then each pk3dir child's loose files.
 ==============
 */
 int vfsFindFile(const char *relativePath, char *outFullPath, int outSize)
@@ -412,9 +538,18 @@ int vfsFindFile(const char *relativePath, char *outFullPath, int outSize)
     int i;
     for (i = 0; i < numVFSPaths; i++)
     {
+        int c;
+        if (VFS_IsPk3Dir(i))
+            continue; // slotted inside its parent root below
         snprintf(outFullPath, outSize, "%s%s", vfsPaths[i], relativePath);
         if (FileExists(outFullPath))
             return 1;
+        for (c = i + 1; c < numVFSPaths && VFS_ParentOf(c) == i; c++)
+        {
+            snprintf(outFullPath, outSize, "%s%s", vfsPaths[c], relativePath);
+            if (FileExists(outFullPath))
+                return 1;
+        }
     }
     return 0;
 }
@@ -455,6 +590,10 @@ vfsLoadFile
 
 Load a file using VFS priority: loose files across all paths, then PAK/PK3 across all paths.
 Returns file length on success, -1 on failure.
+
+pk3dir support: pk3dir entries are NOT independent roots. Per plain root
+the order is: root loose files, then each pk3dir child's loose files
+(pk3dir beats the root's pk3 archives), then the root's PAK/PK3.
 ==============
 */
 int vfsLoadFile(const char *relativePath, void **bufferptr)
@@ -478,17 +617,35 @@ int vfsLoadFile(const char *relativePath, void **bufferptr)
     // 1. Scan VFS paths in priority order
     for (i = 0; i < numVFSPaths; i++)
     {
-        // a. Try loose files in this path
-        if (!Q_ComposePath(fullPath, sizeof(fullPath), vfsPaths[i], relativePath))
-            continue;
-        length = TryLoadFile(fullPath, bufferptr);
-        if (length >= 0)
-            return length;
+        int c;
 
-        // b. Try PAK/PK3 archives in this path
-        length = PakLoadAnyFile(fullPath, bufferptr);
-        if (length >= 0)
-            return length;
+        if (VFS_IsPk3Dir(i))
+            continue; // slotted inside its parent root below
+
+        // a. Try loose files in this path
+        if (Q_ComposePath(fullPath, sizeof(fullPath), vfsPaths[i], relativePath))
+        {
+            length = TryLoadFile(fullPath, bufferptr);
+            if (length >= 0)
+                return length;
+
+            // a2. Try loose files in this path's pk3dirs (registered directly
+            // after the parent, so the walk order stays priority-ordered)
+            for (c = i + 1; c < numVFSPaths && VFS_ParentOf(c) == i; c++)
+            {
+                char childPath[1024];
+                if (!Q_ComposePath(childPath, sizeof(childPath), vfsPaths[c], relativePath))
+                    continue;
+                length = TryLoadFile(childPath, bufferptr);
+                if (length >= 0)
+                    return length;
+            }
+
+            // b. Try PAK/PK3 archives in this path
+            length = PakLoadAnyFile(fullPath, bufferptr);
+            if (length >= 0)
+                return length;
+        }
     }
 
     return -1;

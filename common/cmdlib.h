@@ -87,9 +87,13 @@ qboolean Q_AppendString(char *out, size_t outSize, const char *suffix);
 #define MAX_VFS_PATHS 128
 extern char  vfsPaths[MAX_VFS_PATHS][1024];
 extern int   numVFSPaths;
+extern qboolean vfsPathIsPk3Dir[MAX_VFS_PATHS]; // *.pk3dir-mounted entries
+extern int      vfsPathParent[MAX_VFS_PATHS];   // plain root they belong to
 extern char  writedir[1024];
 extern char  executablePath[1024];
 
+qboolean VFS_IsPk3Dir(int idx);
+int      VFS_ParentOf(int idx);
 void GetExecutablePath(const char *argv0);
 void AddVFSPath(const char *basePath, const char *gameDir);
 void NormalizePath(char *path);

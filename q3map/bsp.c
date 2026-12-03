@@ -1028,7 +1028,8 @@ int main(int argc, char **argv)
                 {
                     int p;
                     for (p = 0; p < numVFSPaths; p++)
-                        InitPakFile(vfsPaths[p], NULL);
+                        if (!VFS_IsPk3Dir(p))
+                            InitPakFile(vfsPaths[p], NULL);
                 }
                 ProcessHeightmap(argv[i + 1], argc - (i + 2), argv + (i + 2));
                 Broadcast_Shutdown();
@@ -1428,7 +1429,8 @@ int main(int argc, char **argv)
     {
         int p;
         for (p = 0; p < numVFSPaths; p++)
-            InitPakFile(vfsPaths[p], NULL);
+            if (!VFS_IsPk3Dir(p))
+                InitPakFile(vfsPaths[p], NULL);
     }
 
     strcpy(source, ExpandArg(argv[i]));

@@ -6,6 +6,7 @@
 #include "json_parser.h"
 #include "../common/cmdlib.h"
 #include "../common/surfaceflags.h"
+#include "../libs/pakstuff.h"
 
 char source[1024];
 char name[1024];
@@ -296,15 +297,75 @@ void GetMapOutputDir(const char *source, char *out) {
     char baseName[256];
     // Extract the map name regardless of extension or leading path
     ExtractFileBase(source, baseName);
-    
-    // User wants: writedir/maps/<mapname>/
+
     char mapDir[1024];
+
+    /*
+    pk3dir support (Phase D): when the map physically lives inside a
+    "*.pk3dir" tree, the pk3dir is the output root - all byproducts
+    (.srf sidecar, radiosity cache, exported lightmaps, debug dumps)
+    must land inside it so the directory can be zipped into a real pk3
+    as-is. Detection is off the source path itself (case-insensitive
+    ".pk3dir" path component), NOT off the VFS registration, so it also
+    works for pk3dirs that were never mounted.
+    Maps outside any pk3dir keep the writedir behavior byte-for-byte.
+    */
+    qboolean inPk3Dir = qfalse;
+    char pk3Root[1024];
+    {
+        char pk3DirExt[32];
+        GetPakDirExtension(pk3DirExt, sizeof(pk3DirExt));
+        size_t extLen = strlen(pk3DirExt);
+        size_t srcLen = strlen(source);
+
+        for (size_t i = 0; i < srcLen; i++)
+        {
+            // candidate component boundary
+            if (i == 0 || source[i - 1] == '/' || source[i - 1] == '\\')
+            {
+                size_t j = i;
+                while (j < srcLen && source[j] != '/' && source[j] != '\\')
+                    j++;
+                size_t compLen = j - i;
+                /* Q_stricmp would fail here: it returns nonzero when the
+                first string is longer than the second (it does not stop at
+                the end of the pattern), and this suffix points into the
+                middle of the path. Bound the compare instead. */
+                if (compLen > extLen &&
+                    Q_strncasecmp(source + i + compLen - extLen, pk3DirExt, (int)extLen) == 0)
+                {
+                    // component ends with the pak-dir extension; root is
+                    // everything up to and including it (plus separator)
+                    size_t rootLen = j;
+                    if (rootLen >= sizeof(pk3Root))
+                        Error("Map output path is too long");
+                    strncpy(pk3Root, source, rootLen);
+                    pk3Root[rootLen] = '\0';
+                    NormalizePath(pk3Root);
+                    inPk3Dir = qtrue;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (inPk3Dir)
+    {
+        if (!Q_ComposePath(mapDir, sizeof(mapDir), pk3Root, "maps"))
+            Error("Map output path is too long");
+    }
+    else
+    {
+        // User wants: writedir/maps/<mapname>/
+        if (!Q_ComposePath(mapDir, sizeof(mapDir), writedir, "maps"))
+            Error("Map output path is too long");
+    }
+
     char leaf[258];
     snprintf(leaf, sizeof(leaf), "%s/", baseName);
-    if (!Q_ComposePath(mapDir, sizeof(mapDir), writedir, "maps") ||
-        !Q_ComposePath(out, MAX_OS_PATH, mapDir, leaf))
+    if (!Q_ComposePath(out, MAX_OS_PATH, mapDir, leaf))
         Error("Map output path is too long");
-    
+
     // Final normalization to ensure consistent slashes
     NormalizePath(out);
 }
