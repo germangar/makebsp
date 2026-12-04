@@ -735,5 +735,6 @@ void AutoCaulkBrushes(void);
 
 // convert_ktx.c
 void ConvertKTX(const char *path);
+void ConvertCRN(const char *path);
 
 #endif

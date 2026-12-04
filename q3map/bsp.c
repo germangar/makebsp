@@ -893,6 +893,19 @@ int main(int argc, char **argv)
                 Error("-convertKTX requires a file path argument");
             }
         }
+
+        if (!Q_stricmp(argv[i], "-convertCRN"))
+        {
+            if (i + 1 < argc)
+            {
+                ConvertCRN(argv[i + 1]);
+                return 0;
+            }
+            else
+            {
+                Error("-convertCRN requires a file path argument");
+            }
+        }
         if (!Q_stricmp(argv[i], "-fontatlas"))
         {
             if (i + 2 < argc)
