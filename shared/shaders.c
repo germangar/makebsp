@@ -252,7 +252,7 @@ int LoadImageFile(char *filename, byte **bufferptr, qboolean *bTGA, char *resolv
     g_LoadImageFileCalls++;
 
     // Extensions to check exactly in this order
-    const char *exts[] = {".tga", ".TGA", ".jpg", ".JPG", ".png", ".PNG", ".bmp", ".BMP", ".ktx", ".KTX", NULL};
+    const char *exts[] = {".tga", ".TGA", ".jpg", ".JPG", ".png", ".PNG", ".bmp", ".BMP", ".ktx", ".KTX", ".crn", ".CRN", NULL};
 
     char base[1024];
     base[0] = '\0';
@@ -392,6 +392,13 @@ loadTga:
     if (nLen >= 12 && buffer[0] == 0xAB && buffer[1] == 0x4B && buffer[2] == 0x54 && buffer[3] == 0x58)
     {
         LoadKTXFromMemory(loadedImage[0] ? loadedImage : si->shader, buffer, nLen, &si->pixels, &si->width, &si->height);
+    }
+    else if (nLen >= 4 && buffer[0] == 'H' && buffer[1] == 'x')
+    {
+        // CRN (crunch) file: 16-bit "Hx" signature (full header validated
+        // by the transcoder). Decode to RGBA via crn_decomp.h + bcdec
+        // (see common/imagelib.c).
+        LoadCRNFromMemory(loadedImage[0] ? loadedImage : si->shader, buffer, nLen, &si->pixels, &si->width, &si->height);
     }
     else if (bTGA)
     {

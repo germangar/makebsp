@@ -38,6 +38,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define ETCDEC_IMPLEMENTATION
 #include "../libs/etcdec.h"
 
+#include "../libs/crn_decode.h"
+
 /*
 ============================================================================
 
@@ -300,6 +302,146 @@ void LoadKTXFromMemory(const char *name, byte *buffer, int buflen, byte **pixels
         Error("Unsupported KTX image format (%s): %s", ddsktx_format_str(tc.format), name);
     }
 
+    *pixels = out_pixels;
+}
+
+/*
+LoadCRNFromMemory
+
+Decodes a .crn (crunch) buffer to RGBA. Vampirized from q3map2's
+LoadCRNBuffer (q3map2/image.cpp): the CRN transcoder (crn_decomp.h,
+via libs/crn_decode.cpp) emits raw DXTn blocks for mip level 0, and
+bcdec decodes them to RGBA exactly like the KTX path above.
+
+Supported formats: DXT1, DXT3, DXT5 (the common texture formats) and
+DXN_XY/YX + DXT5A (BC4/BC5, mapped like the KTX BC4/BC5 branches).
+The swizzled DXT5 derivatives (CCxY, xGxR, xGBR, AGBR) and ETC1 are
+rejected: their RGB channels are engine-space remaps that have no
+meaning for the compiler without the engine's exact unswizzle math.
+*/
+void LoadCRNFromMemory(const char *name, byte *buffer, int buflen, byte **pixels, int *width, int *height)
+{
+    unsigned char *dxt = NULL;
+    unsigned w, h, block_size;
+    int format;
+
+    /* CRN signature: 16-bit big-endian "Hx" (cCRNSigValue). The full header
+       (sizes, CRCs) is validated by the transcoder itself. */
+    if (buflen < 4 || buffer[0] != 'H' || buffer[1] != 'x')
+    {
+        Error("Not a CRN image (bad signature): %s", name);
+    }
+
+    if (!CRN_TranscodeLevel0(buffer, (unsigned)buflen, &dxt, &w, &h, &block_size, &format))
+    {
+        Error("Failed to transcode CRN image: %s", name);
+    }
+    if (w == 0 || h == 0)
+    {
+        free(dxt);
+        Error("CRN image has invalid dimensions: %s", name);
+    }
+
+    int supported = (format == 0 /* cCRNFmtDXT1 */ ||
+                     format == 1 /* cCRNFmtDXT3 */ ||
+                     format == 2 /* cCRNFmtDXT5 */ ||
+                     format == 8 /* cCRNFmtDXN_XY */ ||
+                     format == 9 /* cCRNFmtDXN_YX */ ||
+                     format == 11 /* cCRNFmtDXT5A */);
+    if (!supported)
+    {
+        free(dxt);
+        Error("Unsupported CRN image format (%d): %s", format, name);
+    }
+
+    int blocks_x = (w + 3) / 4;
+    int blocks_y = (h + 3) / 4;
+
+    byte *out_pixels = malloc((unsigned)w * h * 4);
+    if (!out_pixels)
+    {
+        free(dxt);
+        Error("Out of memory allocating %u bytes for CRN image: %s", (unsigned)w * h * 4, name);
+    }
+
+    for (int by = 0; by < blocks_y; by++)
+    {
+        for (int bx = 0; bx < blocks_x; bx++)
+        {
+            const byte *compressed_block = dxt + ((by * blocks_x + bx) * (int)block_size);
+            byte temp_block[4 * 4 * 4];
+
+            if (format == 0) /* DXT1 = BC1 */
+            {
+                bcdec_bc1(compressed_block, temp_block, 4 * 4);
+            }
+            else if (format == 1) /* DXT3 = BC2 */
+            {
+                bcdec_bc2(compressed_block, temp_block, 4 * 4);
+            }
+            else if (format == 2) /* DXT5 = BC3 */
+            {
+                bcdec_bc3(compressed_block, temp_block, 4 * 4);
+            }
+            else if (format == 8 || format == 9) /* DXN_XY / DXN_YX = BC5 */
+            {
+                byte bc5_temp[32];
+                bcdec_bc5(compressed_block, bc5_temp, 4 * 2);
+                for (int i = 0; i < 16; i++)
+                {
+                    temp_block[i * 4 + 0] = bc5_temp[i * 2 + 0];
+                    temp_block[i * 4 + 1] = bc5_temp[i * 2 + 1];
+                    temp_block[i * 4 + 2] = 0;
+                    temp_block[i * 4 + 3] = 255;
+                }
+                if (format == 9) /* DXN_YX: channels are stored Y-first */
+                {
+                    for (int i = 0; i < 16; i++)
+                    {
+                        byte t = temp_block[i * 4 + 0];
+                        temp_block[i * 4 + 0] = temp_block[i * 4 + 1];
+                        temp_block[i * 4 + 1] = t;
+                    }
+                }
+            }
+            else /* format == 11: DXT5A = BC4 (alpha only) */
+            {
+                byte bc4_temp[16];
+                bcdec_bc4(compressed_block, bc4_temp, 4);
+                for (int i = 0; i < 16; i++)
+                {
+                    temp_block[i * 4 + 0] = bc4_temp[i];
+                    temp_block[i * 4 + 1] = bc4_temp[i];
+                    temp_block[i * 4 + 2] = bc4_temp[i];
+                    temp_block[i * 4 + 3] = 255;
+                }
+            }
+
+            for (int py = 0; py < 4; py++)
+            {
+                int y_coord = by * 4 + py;
+                if (y_coord >= (int)h) continue;
+
+                for (int px = 0; px < 4; px++)
+                {
+                    int x_coord = bx * 4 + px;
+                    if (x_coord >= (int)w) continue;
+
+                    int dst_idx = (y_coord * (int)w + x_coord) * 4;
+                    int src_idx = (py * 4 + px) * 4;
+                    out_pixels[dst_idx + 0] = temp_block[src_idx + 0];
+                    out_pixels[dst_idx + 1] = temp_block[src_idx + 1];
+                    out_pixels[dst_idx + 2] = temp_block[src_idx + 2];
+                    out_pixels[dst_idx + 3] = temp_block[src_idx + 3];
+                }
+            }
+        }
+    }
+
+    free(dxt);
+
+    if (width) *width = (int)w;
+    if (height) *height = (int)h;
     *pixels = out_pixels;
 }
 

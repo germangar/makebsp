@@ -80,6 +80,7 @@ LIGHT_SRC = $(wildcard $(LIGHT_DIR)/*.c)
 PAK_SRC = $(wildcard $(PAK_DIR)/*.cpp)
 HACD_SRC = $(wildcard $(HACD_DIR)/*.cpp)
 XATLAS_SRC = $(wildcard $(XATLAS_DIR)/*.cpp)
+CRN_SRC = libs/crn_decode.cpp
 
 ML_LITE_CORE_SRC = \
 	libs/MeshLib-Lite/MRMesh/MRAABBTree.cpp \
@@ -171,13 +172,13 @@ ASSIMP_OBJ = $(ASSIMP_SRC:libs/assimp/src/code/%.cpp=$(OBJ_ASSIMP_DIR)/%.o) \
 ASSIMP_LIB = libs/assimp/libassimp_lite.a
 
 # Object files for Q3MAP (BSP/VIS)
-Q3MAP_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$(SHARED_DIR)/%.c=$(OBJ_DIR)/shared/q3map_%.o) $(Q3MAP_SRC:$(Q3MAP_DIR)/%.c=$(OBJ_DIR)/q3map/%.o) $(PAK_SRC:libs/pak/%.cpp=$(OBJ_DIR)/pak/%.o) $(HACD_SRC:libs/hacd/%.cpp=$(OBJ_DIR)/hacd/%.o) $(XATLAS_SRC:$(XATLAS_DIR)/%.cpp=$(OBJ_DIR)/xatlas/%.o)
+Q3MAP_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$(SHARED_DIR)/%.c=$(OBJ_DIR)/shared/q3map_%.o) $(Q3MAP_SRC:$(Q3MAP_DIR)/%.c=$(OBJ_DIR)/q3map/%.o) $(PAK_SRC:libs/pak/%.cpp=$(OBJ_DIR)/pak/%.o) $(HACD_SRC:libs/hacd/%.cpp=$(OBJ_DIR)/hacd/%.o) $(XATLAS_SRC:$(XATLAS_DIR)/%.cpp=$(OBJ_DIR)/xatlas/%.o) $(CRN_SRC:libs/%.cpp=$(OBJ_DIR)/crn/%.o)
 
 # Object files for Q3LIGHT
-Q3LIGHT_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$(SHARED_DIR)/%.c=$(OBJ_DIR)/shared/light_%.o) $(Q3LIGHT_SRC:$(Q3LIGHT_DIR)/%.c=$(OBJ_DIR)/q3light/%.o) $(PAK_SRC:libs/pak/%.cpp=$(OBJ_DIR)/pak/%.o)
+Q3LIGHT_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$(SHARED_DIR)/%.c=$(OBJ_DIR)/shared/light_%.o) $(Q3LIGHT_SRC:$(Q3LIGHT_DIR)/%.c=$(OBJ_DIR)/q3light/%.o) $(PAK_SRC:libs/pak/%.cpp=$(OBJ_DIR)/pak/%.o) $(CRN_SRC:libs/%.cpp=$(OBJ_DIR)/crn/%.o)
 
 # Object files for LIGHT
-LIGHT_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$(SHARED_DIR)/%.c=$(OBJ_DIR)/shared/light_%.o) $(Q3LIGHT_SRC:light/%.c=$(OBJ_DIR)/light/%.o) $(PAK_SRC:libs/pak/%.cpp=$(OBJ_DIR)/pak/%.o)
+LIGHT_OBJ = $(COMMON_SRC:$(COMMON_DIR)/%.c=$(OBJ_DIR)/common/%.o) $(SHARED_SRC:$(SHARED_DIR)/%.c=$(OBJ_DIR)/shared/light_%.o) $(Q3LIGHT_SRC:light/%.c=$(OBJ_DIR)/light/%.o) $(PAK_SRC:libs/pak/%.cpp=$(OBJ_DIR)/pak/%.o) $(CRN_SRC:libs/%.cpp=$(OBJ_DIR)/crn/%.o)
 
 # Object files for MeshLib-Lite (persistent)
 ML_LITE_OBJ = $(ML_LITE_CORE_SRC:libs/MeshLib-Lite/MRMesh/%.cpp=$(OBJ_ML_DIR)/MRMesh/%.o) $(ML_C_SRC:libs/MeshLib-Lite/MRMeshC/%.cpp=$(OBJ_ML_DIR)/MRMeshC/%.o)
@@ -233,6 +234,10 @@ $(OBJ_DIR)/shared/light_%.o: $(SHARED_DIR)/%.c
 	$(CC) $(CFLAGS) -DLIGHT_TOOL -c $< -o $@
 
 $(OBJ_DIR)/pak/%.o: libs/pak/%.cpp
+	mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/crn/%.o: libs/%.cpp
 	mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 

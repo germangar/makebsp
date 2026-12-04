@@ -39,3 +39,4 @@ void Load32BitImage(const char *name, unsigned **pixels, int *width,
 void LoadImageFromBuffer(byte *buffer, int buflen, byte **pixels, int *width, int *height);
 qboolean TryLoadImageFromBuffer(byte *buffer, int buflen, byte **pixels, int *width, int *height);
 void LoadKTXFromMemory(const char *name, byte *buffer, int buflen, byte **pixels, int *width, int *height);
+void LoadCRNFromMemory(const char *name, byte *buffer, int buflen, byte **pixels, int *width, int *height);
