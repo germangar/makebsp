@@ -67,9 +67,9 @@
   "exposurefilter": "reinhard", /* [ off, softknee, reinhard, filmic ] */
   "saturation": 1.25, /* Multiplier (1.0 = normal, 0.0 = grayscale) */
   "saturationRamp": "halfpower", /* [ off, filmic, power, midtone ] */
-  "chamferEdges": true,
-  "chamferConvexWidth": 1.25,
-  "chamferConcaveWidth": 0.00,
+  "bevelEdges": true,
+  "bevelConvexWidth": 1.25,
+  "bevelConcaveWidth": 0.00,
   "decalExtrusion": 0.00,
   "defaultTrisoupSubdivisions": 6.00,
   "patchtris": false,

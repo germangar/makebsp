@@ -51,9 +51,9 @@
   "exposurefilter": "filmic", /* [ off, softknee, reinhard, filmic ] */
   "saturation": 1.00, /* Multiplier (1.0 = normal, 0.0 = grayscale) */
   "saturationRamp": "off", /* [ off, filmic, power, midtone ] */
-  "chamferEdges": true,
-  "chamferConvexWidth": 1.25,
-  "chamferConcaveWidth": 0.00,
+  "bevelEdges": true,
+  "bevelConvexWidth": 1.25,
+  "bevelConcaveWidth": 0.00,
   "decalExtrusion": 0.00,
   "enforceSampleSize": true,
   "forceUVGen": true,

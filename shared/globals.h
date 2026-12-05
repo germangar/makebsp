@@ -125,9 +125,9 @@ typedef struct {
 	// Lighting flags
 	int         defaultSampleSize;
 	vec3_t      defaultGridSize;
-	qboolean    chamferEdges;
-	float       chamferConvexWidth;
-	float       chamferConcaveWidth;
+	qboolean    bevelEdges;
+	float       bevelConvexWidth;
+	float       bevelConcaveWidth;
 	float       decalExtrusion;
 	float       defaultTrisoupSubdivisions;
 	qboolean	patchtris;

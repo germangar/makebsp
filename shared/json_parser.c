@@ -638,19 +638,19 @@ static qboolean JSON_LoadGame_Internal(const char *filename, game_t *game, int d
         {
             game->haloShader = copystring(json_value_as_string(val)->string);
         }
-        else if (!Q_stricmp(key, "chamferEdges"))
+        else if (!Q_stricmp(key, "bevelEdges"))
         {
             if (val->type == json_type_true)
-                game->chamferEdges = qtrue;
+                game->bevelEdges = qtrue;
             else if (val->type == json_type_false)
-                game->chamferEdges = qfalse;
+                game->bevelEdges = qfalse;
         }
-        else if (!Q_stricmp(key, "chamferConvexWidth") && val->type == json_type_number) {
-            game->chamferConvexWidth = (float)atof(json_value_as_number(val)->number);
+        else if (!Q_stricmp(key, "bevelConvexWidth") && val->type == json_type_number) {
+            game->bevelConvexWidth = (float)atof(json_value_as_number(val)->number);
         }
-        else if (!Q_stricmp(key, "chamferConcaveWidth") && val->type == json_type_number)
+        else if (!Q_stricmp(key, "bevelConcaveWidth") && val->type == json_type_number)
         {
-            game->chamferConcaveWidth = (float)atof(json_value_as_number(val)->number);
+            game->bevelConcaveWidth = (float)atof(json_value_as_number(val)->number);
         }
         else if (!Q_stricmp(key, "decalExtrusion") && val->type == json_type_number)
         {
@@ -1021,9 +1021,9 @@ void JSON_ExportGame(const char *filename, game_t *game)
             "  \"exposurefilter\": \"%s\", /* [ off, softknee, reinhard, filmic ] */\n"
             "  \"saturation\": %.2f, /* Multiplier (1.0 = normal, 0.0 = grayscale) */\n"
             "  \"saturationRamp\": \"%s\", /* [ off, filmic, power, midtone ] */\n"
-            "  \"chamferEdges\": %s,\n"
-            "  \"chamferConvexWidth\": %.2f,\n"
-            "  \"chamferConcaveWidth\": %.2f,\n"
+            "  \"bevelEdges\": %s,\n"
+            "  \"bevelConvexWidth\": %.2f,\n"
+            "  \"bevelConcaveWidth\": %.2f,\n"
             "  \"decalExtrusion\": %.2f,\n"
             "  \"defaultTrisoupSubdivisions\": %.2f,\n"
             "  \"patchtris\": %s,\n"
@@ -1084,9 +1084,9 @@ void JSON_ExportGame(const char *filename, game_t *game)
             filterStr,
             game->saturation,
             satRampStr,
-            game->chamferEdges ? "true" : "false",
-            game->chamferConvexWidth,
-            game->chamferConcaveWidth,
+            game->bevelEdges ? "true" : "false",
+            game->bevelConvexWidth,
+            game->bevelConcaveWidth,
             game->decalExtrusion,
             game->defaultTrisoupSubdivisions,
             game->patchtris ? "true" : "false",

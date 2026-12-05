@@ -64,9 +64,9 @@ game_t gameTemplates[MAX_GAMES] = {
 
 		4,          // defaultSampleSize
 		{ 64, 64, 64 }, // defaultGridSize
-		qtrue,      // chamferEdges
-		1.25f,      // chamferConvexWidth
-		0.0f,       // chamferConcaveWidth
+		qtrue,      // bevelEdges
+		1.25f,      // bevelConvexWidth
+		0.0f,       // bevelConcaveWidth
 		0.0f,       // decalExtrusion
 		6.0f,       // defaultTrisoupSubdivisions
 		qfalse,     // patchtris
@@ -151,9 +151,9 @@ game_t gameTemplates[MAX_GAMES] = {
 
 		8,          // defaultSampleSize
 		{ 64, 64, 64 }, // defaultGridSize
-		qtrue,      // chamferEdges
-		1.25f,      // chamferConvexWidth
-		0.0f,       // chamferConcaveWidth
+		qtrue,      // bevelEdges
+		1.25f,      // bevelConvexWidth
+		0.0f,       // bevelConcaveWidth
 		0.0f,       // decalExtrusion
 		6.0f,       // defaultTrisoupSubdivisions
 		qfalse,     // patchtris

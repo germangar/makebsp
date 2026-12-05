@@ -94,8 +94,8 @@ mapDrawSurface_t *AllocDrawSurf(void)
     ds->gridDirectScale = -1.0f;
     ds->castShadows = -1;
     ds->parentSurfaceNum = -1;
-    ds->chamferConvexWidth = -1.0f;
-    ds->chamferConcaveWidth = -1.0f;
+    ds->bevelConvexWidth = -1.0f;
+    ds->bevelConcaveWidth = -1.0f;
     ds->overrideVertexColor = 0;
     VectorClear(ds->vertexColor);
     ds->overrideVertexAlpha = 0;
@@ -242,14 +242,18 @@ void ResolveSurfaceExtraProperties(mapDrawSurface_t *ds, epair_t *epairs)
     if (enforceStr[0])
         ds->enforceSampleSize = atoi(enforceStr);
 
-    // Resolve chamfer width overrides
-    const char *chamferWStr = ValueForEpair(epairs, "chamfer_convexwidth");
-    if (chamferWStr[0])
-        ds->chamferConvexWidth = atof(chamferWStr);
+    // Resolve bevel width overrides (legacy "chamfer_*" keys are still accepted)
+    const char *bevelWStr = ValueForEpair(epairs, "bevel_convexwidth");
+    if (!bevelWStr[0])
+        bevelWStr = ValueForEpair(epairs, "chamfer_convexwidth");
+    if (bevelWStr[0])
+        ds->bevelConvexWidth = atof(bevelWStr);
 
-    const char *chamferCStr = ValueForEpair(epairs, "chamfer_concavewidth");
-    if (chamferCStr[0])
-        ds->chamferConcaveWidth = atof(chamferCStr);
+    const char *bevelCStr = ValueForEpair(epairs, "bevel_concavewidth");
+    if (!bevelCStr[0])
+        bevelCStr = ValueForEpair(epairs, "chamfer_concavewidth");
+    if (bevelCStr[0])
+        ds->bevelConcaveWidth = atof(bevelCStr);
 
     // Resolve smoothgroup
     const char *smoothGroupStr = ValueForEpair(epairs, "smoothgroup");
@@ -314,14 +318,14 @@ mapDrawSurface_t *DrawSurfaceForSide(bspbrush_t *b, side_t *s, winding_t *w)
             ds->samplesize = ent_sample;
     }
 
-    // Resolve chamfer width shader hierarchy
-    if (si && si->chamferConvexWidth >= 0.0f)
+    // Resolve bevel width shader hierarchy
+    if (si && si->bevelConvexWidth >= 0.0f)
     {
-        ds->chamferConvexWidth = si->chamferConvexWidth;
+        ds->bevelConvexWidth = si->bevelConvexWidth;
     }
-    if (si && si->chamferConcaveWidth >= 0.0f)
+    if (si && si->bevelConcaveWidth >= 0.0f)
     {
-        ds->chamferConcaveWidth = si->chamferConcaveWidth;
+        ds->bevelConcaveWidth = si->bevelConcaveWidth;
     }
 
     // Fast mode: ignore requests for higher resolution than the compilation setting

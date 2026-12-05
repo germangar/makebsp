@@ -53,8 +53,8 @@ typedef struct shaderInfo_s
     float maxSampleSize;      // maximum lightmap sample size
     float minSmoothRadius;    // minimum smoothing radius
 
-    float chamferConvexWidth; // from "q3map_chamfer_convexwidth"
-    float chamferConcaveWidth; // from "q3map_chamfer_concavewidth"
+    float bevelConvexWidth; // from "q3map_bevel_convexwidth"
+    float bevelConcaveWidth; // from "q3map_bevel_concavewidth"
 
     qboolean hasPasses; // false if the shader doesn't define any rendering passes
     qboolean fromScript; // true if this entry was parsed from an actual .shader script,

@@ -512,8 +512,8 @@ static shaderInfo_t *AllocShaderInfo(void)
     si->lightmapSampleSize = 0;
     si->maxSampleSize = 0.0f;
     si->minSmoothRadius = -1.0f;
-    si->chamferConvexWidth = -1.0f;
-    si->chamferConcaveWidth = -1.0f;
+    si->bevelConvexWidth = -1.0f;
+    si->bevelConcaveWidth = -1.0f;
     si->forceTraceLight = qfalse;
     si->forceVLight = qfalse;
     si->vertexShadows = qfalse;
@@ -956,19 +956,19 @@ static void ParseShaderFile(const char *filename, void *buffer, int size)
                 continue;
             }
 
-            // q3map_chamfer_convexwidth <value>
-            if (!Q_stricmp(token, "q3map_chamfer_convexwidth"))
+            // q3map_bevel_convexwidth <value>
+            if (!Q_stricmp(token, "q3map_bevel_convexwidth"))
             {
                 GetToken(qfalse);
-                si->chamferConvexWidth = atof(token);
+                si->bevelConvexWidth = atof(token);
                 continue;
             }
 
-            // q3map_chamfer_concavewidth <value>
-            if (!Q_stricmp(token, "q3map_chamfer_concavewidth"))
+            // q3map_bevel_concavewidth <value>
+            if (!Q_stricmp(token, "q3map_bevel_concavewidth"))
             {
                 GetToken(qfalse);
-                si->chamferConcaveWidth = atof(token);
+                si->bevelConcaveWidth = atof(token);
                 continue;
             }
 

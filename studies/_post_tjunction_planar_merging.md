@@ -76,9 +76,9 @@ While the architecture perfectly supports this, legacy engine constraints must b
 ## Conclusion
 This approach elegantly turns a classic BSP compiler into a modern static-mesh generator. The collision and portal algorithms remain untouched and robust, while the visual output is optimized into chunked, single-draw-call Trisoups with automatically generated lightmap atlases via `xatlas`.
 
-## 7. Corner Smoothing Geometry (Support Edges / Edge Chamfering)
+## 7. Corner Smoothing Geometry (Support Edges / Edge Beveling)
 
-During the merging process, sharp intersections between planar surfaces (like a 90-degree wall/floor corner) create harsh lighting divisions. The fix is to automatically generate **Support Edges** (also called "Holding Edges" or "Edge Chamfering with custom normals"). This is the same technique used in hard-surface 3D modelling to make edges catch light smoothly without high-poly subdivision.
+During the merging process, sharp intersections between planar surfaces (like a 90-degree wall/floor corner) create harsh lighting divisions. The fix is to automatically generate **Support Edges** (also called "Holding Edges" or "Edge Beveling with custom normals"). This is the same technique used in hard-surface 3D modelling to make edges catch light smoothly without high-poly subdivision.
 
 ### 7.1 State of Surfaces at the Injection Point
 
@@ -93,7 +93,7 @@ Understanding the exact data state is critical. By the time `MergePlanarToTrisou
 **Conclusion:** At the injection point, each `mapDrawSurface_t` is a flat convex polygon stored as an ordered vertex loop in `ds->verts[0..numVerts-1]`. There is no index buffer. Triangulation happens later, inside `AllocateLightmaps` when the surface is routed to the `miscModel` (xatlas) path.
 
 > [!IMPORTANT]
-> This is exactly why we must do edge chamfering **before** triangulation. After xatlas triangulates the mesh, inserting a support edge would slice through diagonal triangle edges, creating degenerate slivers. Before triangulation, we only have a flat convex polygon loop — and inserting a parallel offset edge into a convex polygon is clean, well-defined geometry.
+> This is exactly why we must do edge beveling **before** triangulation. After xatlas triangulates the mesh, inserting a support edge would slice through diagonal triangle edges, creating degenerate slivers. Before triangulation, we only have a flat convex polygon loop — and inserting a parallel offset edge into a convex polygon is clean, well-defined geometry.
 
 ### 7.2 The Critical Problem: T-Junction Vertices on Corner Edges
 
@@ -112,7 +112,7 @@ Walk all surface pairs after `FixTJunctions`. For each pair `(dsA, dsB)` where a
 float dot = DotProduct(normalA, normalB);
 // dot < cos(30°) → angle > 30° → mark as a sharp corner
 if (dot < CORNER_SMOOTH_THRESHOLD) {
-    // mark the shared edge chain on dsA and dsB for chamfering
+    // mark the shared edge chain on dsA and dsB for beveling
 }
 ```
 The shared edge detection reuses the same principle as `WindingsShareEdge()` in `surface.c`, but extended to work on collinear vertex chains (sequences of vertices lying on the same line).
@@ -133,9 +133,9 @@ For each vertex `V` in the shared corner edge chain on surface `dsA`:
 
 1. Find the **edge direction** of the shared boundary: `edgeDir = normalize(nextVertex - V)`.
 2. Find the **inset direction**: the vector perpendicular to `edgeDir` and lying in the plane of face `dsA`, pointing inward. This is: `insetDir = cross(planeNormal, edgeDir)`.
-3. The new **inner support vertex** is: `V_inner = V + insetDir * CHAMFER_WIDTH` (e.g., `CHAMFER_WIDTH = 1.0` unit).
+3. The new **inner support vertex** is: `V_inner = V + insetDir * BEVEL_WIDTH` (e.g., `BEVEL_WIDTH = 1.0` unit).
 
-Note: At corners between two chamfered edges (i.e., at the endpoint of the chain, where two edges meet), the inset vertex is found by intersecting the two inset lines in the plane, not by simple offset. This avoids gaps or overlaps at polygon corners.
+Note: At corners between two beveled edges (i.e., at the endpoint of the chain, where two edges meet), the inset vertex is found by intersecting the two inset lines in the plane, not by simple offset. This avoids gaps or overlaps at polygon corners.
 
 **Step 4 — Rebuild the Polygon**
 
@@ -158,9 +158,9 @@ Because we split the polygon *before* triangulation, both the inner face polygon
 
 ### 7.4 Cross-Shader Applicability
 
-This chamfer technique applies even when the two intersecting surfaces have **different shaders** and will not be merged into the same Trisoup. The normals at the corner vertices are modified independently on each face, but are set to the **exact same blended normal vector**. Since both surfaces share the exact same 3D position and normal at that corner, the lighting calculation produces a seamless, matching gradient from both sides of the texture seam, creating the visual illusion of a smooth bevel even across a shader change.
+This bevel technique applies even when the two intersecting surfaces have **different shaders** and will not be merged into the same Trisoup. The normals at the corner vertices are modified independently on each face, but are set to the **exact same blended normal vector**. Since both surfaces share the exact same 3D position and normal at that corner, the lighting calculation produces a seamless, matching gradient from both sides of the texture seam, creating the visual illusion of a smooth bevel even across a shader change.
 
-### 7.5 Choosing `CHAMFER_WIDTH`
+### 7.5 Choosing `BEVEL_WIDTH`
 
-The width of the chamfer strip should be very small relative to the face size — typically **1 to 4 units** in Quake world units. It should be narrow enough to be invisible as geometry, but wide enough that the normal interpolation from `blendedNormal` to `flatNormal` happens over enough screen pixels to produce a smooth gradient. This value could be exposed as a global compiler option or a per-shader parameter.
+The width of the bevel strip should be very small relative to the face size — typically **1 to 4 units** in Quake world units. It should be narrow enough to be invisible as geometry, but wide enough that the normal interpolation from `blendedNormal` to `flatNormal` happens over enough screen pixels to produce a smooth gradient. This value could be exposed as a global compiler option or a per-shader parameter.
 

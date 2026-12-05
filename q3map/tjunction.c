@@ -28,7 +28,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../libs/MeshLib-Lite/MRMeshC/MRMeshC.h"
 #endif
 
-static int s_chamferBaseDrawSurfs = 0;
+static int s_bevelBaseDrawSurfs = 0;
 
 qboolean VectorsNearEqual(const vec3_t a, const vec3_t b, float epsilon)
 {
@@ -680,7 +680,7 @@ void BuildSurfaceAdjacencyGraph(entity_t *e)
             dsB = &mapDrawSurfs[j];
             if (!IsEdgeSharingCandidate(dsB)) continue;
 
-            // Only register chamfer neighbors if their opacity/translucency matches
+            // Only register bevel neighbors if their opacity/translucency matches
             qboolean transA = (dsA->shaderInfo && (dsA->shaderInfo->contents & CONTENTS_TRANSLUCENT)) ? qtrue : qfalse;
             qboolean transB = (dsB->shaderInfo && (dsB->shaderInfo->contents & CONTENTS_TRANSLUCENT)) ? qtrue : qfalse;
             if (transA != transB) continue;
@@ -694,13 +694,13 @@ void BuildSurfaceAdjacencyGraph(entity_t *e)
                 {
                     if (VectorCompare(dsA->verts[v].xyz, dsB->verts[w].xyz))
                     {
-                        if (nbA.sharedChainLen < MAX_CHAMFER_VERTS) {
+                        if (nbA.sharedChainLen < MAX_BEVEL_VERTS) {
                             nbA.sharedChainIndicesA[nbA.sharedChainLen] = v;
                             nbA.sharedChainIndicesB[nbA.sharedChainLen] = w;
                             nbA.sharedChainLen++;
                         }
                         
-                        if (nbB.sharedChainLen < MAX_CHAMFER_VERTS) {
+                        if (nbB.sharedChainLen < MAX_BEVEL_VERTS) {
                             nbB.sharedChainIndicesA[nbB.sharedChainLen] = w;
                             nbB.sharedChainIndicesB[nbB.sharedChainLen] = v;
                             nbB.sharedChainLen++;
@@ -757,23 +757,23 @@ void BuildSurfaceAdjacencyGraph(entity_t *e)
 ComputeAllInsets
 ================
 */
-static void ComputeAllInsets(mapDrawSurface_t *ds, surfaceChamferEdge_t *edges, int numEdges, drawVert_t *insetMap)
+static void ComputeAllInsets(mapDrawSurface_t *ds, surfaceBevelEdge_t *edges, int numEdges, drawVert_t *insetMap)
 {
     int i, j, v;
     vec3_t faceNormal;
-    qboolean edgeChamfered[MAX_CHAMFER_VERTS];
-    float edgeWidth[MAX_CHAMFER_VERTS];
-    vec3_t edgeLineOrigin[MAX_CHAMFER_VERTS];
-    vec3_t edgeLineDir[MAX_CHAMFER_VERTS];
+    qboolean edgeBeveled[MAX_BEVEL_VERTS];
+    float edgeWidth[MAX_BEVEL_VERTS];
+    vec3_t edgeLineOrigin[MAX_BEVEL_VERTS];
+    vec3_t edgeLineDir[MAX_BEVEL_VERTS];
     
-    memset(edgeChamfered, 0, sizeof(edgeChamfered));
+    memset(edgeBeveled, 0, sizeof(edgeBeveled));
     memset(edgeWidth, 0, sizeof(edgeWidth));
     VectorCopy(mapplanes[ds->side->planenum].normal, faceNormal);
 
     for (i = 0; i < numEdges; i++) {
-        surfaceChamferEdge_t *edge = &edges[i];
+        surfaceBevelEdge_t *edge = &edges[i];
         for (j = 0; j < edge->chainLen - 1; j++) {
-            edgeChamfered[edge->chainIndices[j]] = qtrue;
+            edgeBeveled[edge->chainIndices[j]] = qtrue;
             edgeWidth[edge->chainIndices[j]] = edge->width;
         }
     }
@@ -785,7 +785,7 @@ static void ComputeAllInsets(mapDrawSurface_t *ds, surfaceChamferEdge_t *edges, 
         VectorNormalize(edgeDir, edgeDir);
         
         vec3_t insetDir;
-#if DEBUG_SHOW_CHAMFERS
+#if DEBUG_SHOW_BEVELS
         CrossProduct(faceNormal, edgeDir, insetDir);
 #else
         CrossProduct(edgeDir, faceNormal, insetDir);
@@ -793,7 +793,7 @@ static void ComputeAllInsets(mapDrawSurface_t *ds, surfaceChamferEdge_t *edges, 
         VectorNormalize(insetDir, insetDir);
         
         VectorCopy(ds->verts[v].xyz, edgeLineOrigin[v]);
-        if (edgeChamfered[v]) {
+        if (edgeBeveled[v]) {
             VectorMA(ds->verts[v].xyz, edgeWidth[v], insetDir, edgeLineOrigin[v]);
         }
         VectorCopy(edgeDir, edgeLineDir[v]);
@@ -803,7 +803,7 @@ static void ComputeAllInsets(mapDrawSurface_t *ds, surfaceChamferEdge_t *edges, 
         int prev_v = (v - 1 + ds->numVerts) % ds->numVerts;
         int next_v = (v + 1) % ds->numVerts;
         
-        if (edgeChamfered[prev_v] || edgeChamfered[v]) {
+        if (edgeBeveled[prev_v] || edgeBeveled[v]) {
             vec3_t p1, d1, p2, d2;
             VectorCopy(edgeLineOrigin[prev_v], p1);
             VectorCopy(edgeLineDir[prev_v], d1);
@@ -825,11 +825,11 @@ static void ComputeAllInsets(mapDrawSurface_t *ds, surfaceChamferEdge_t *edges, 
                 VectorMA(p1, dist, d1, insetMap[v].xyz);
             }
             else {
-                if (edgeChamfered[v]) {
+                if (edgeBeveled[v]) {
                     vec3_t edgeDir, insetDir;
                     VectorSubtract(ds->verts[next_v].xyz, ds->verts[v].xyz, edgeDir);
                     VectorNormalize(edgeDir, edgeDir);
-#if DEBUG_SHOW_CHAMFERS
+#if DEBUG_SHOW_BEVELS
                     CrossProduct(faceNormal, edgeDir, insetDir);
 #else
                     CrossProduct(edgeDir, faceNormal, insetDir);
@@ -840,7 +840,7 @@ static void ComputeAllInsets(mapDrawSurface_t *ds, surfaceChamferEdge_t *edges, 
                     vec3_t edgeDir, insetDir;
                     VectorSubtract(ds->verts[v].xyz, ds->verts[prev_v].xyz, edgeDir);
                     VectorNormalize(edgeDir, edgeDir);
-#if DEBUG_SHOW_CHAMFERS
+#if DEBUG_SHOW_BEVELS
                     CrossProduct(faceNormal, edgeDir, insetDir);
 #else
                     CrossProduct(edgeDir, faceNormal, insetDir);
@@ -1060,7 +1060,7 @@ void ChopTjunctions(entity_t *e)
 ================
 ComputeVertexBlendedNormal
 For a given vertex vIdx on surface surfIdx, compute the true 3D blended normal by
-summing the pristine geometric plane normals of dsA plus every validated chamfer
+summing the pristine geometric plane normals of dsA plus every validated bevel
 neighbor that shares this exact vertex.
 ================
 */
@@ -1270,35 +1270,35 @@ void InsertCollinearVertices(entity_t *e, float minDot, float maxDot, int target
 
 /*
 ================
-ChamferSurfaceEdges
+BevelSurfaceEdges
 ================
 */
-void ChamferSurfaceEdges(entity_t *e)
+void BevelSurfaceEdges(entity_t *e)
 {
     int i;
     int numBaseDrawSurfs;
     drawVert_t **globalInsets = malloc(game->maxMapDrawSurfs * sizeof(drawVert_t*));
     memset(globalInsets, 0, game->maxMapDrawSurfs * sizeof(drawVert_t*));
     
-    qprintf("----- ChamferSurfaceEdges (V3: Normal Bending) -----\n");
-    if (!verbose && entity_num == 0) _printf("ChamferSurfaceEdges\n");
+    qprintf("----- BevelSurfaceEdges (V3: Normal Bending) -----\n");
+    if (!verbose && entity_num == 0) _printf("BevelSurfaceEdges\n");
     InsertCollinearVertices(e, -0.866f, 0.866f, -1);
     BuildSurfaceAdjacencyGraph(e);
     numBaseDrawSurfs = numMapDrawSurfs;
-    s_chamferBaseDrawSurfs = numBaseDrawSurfs;
+    s_bevelBaseDrawSurfs = numBaseDrawSurfs;
     
     // Pass 1: Compute inner bodies (insets)
     for (i = e->firstDrawSurf; i < numBaseDrawSurfs; i++)
     {
         mapDrawSurface_t *dsA = &mapDrawSurfs[i];
-        surfaceChamferEdge_t edges[MAX_CHAMFER_VERTS];
+        surfaceBevelEdge_t edges[MAX_BEVEL_VERTS];
         int numEdges = 0;
         surfaceNeighbor_t *nb;
         
         if (!IsEdgeSharingCandidate(dsA)) continue;
 
         // ----------------------------------------------------
-        // ADAPTIVE CHAMFER WIDTH & SAFEGUARDS (10x Ratio)
+        // ADAPTIVE BEVEL WIDTH & SAFEGUARDS (10x Ratio)
         // ----------------------------------------------------
         float min_edge = 999999.0f;
         for (int v = 0; v < dsA->numVerts; v++) {
@@ -1311,7 +1311,7 @@ void ChamferSurfaceEdges(entity_t *e)
             }
         }
 
-#define MIN_CHAMFER_WIDTH 0.5f
+#define MIN_BEVEL_WIDTH 0.5f
 
         for (nb = surfaceNeighbors[i]; nb; nb = nb->next)
         {
@@ -1320,16 +1320,16 @@ void ChamferSurfaceEdges(entity_t *e)
             vec3_t normalA, normalB;
             float dot;
             
-            float cw = dsA->chamferConvexWidth >= 0.0f ? dsA->chamferConvexWidth : game->chamferConvexWidth;
-            float ccw = dsA->chamferConcaveWidth >= 0.0f ? dsA->chamferConcaveWidth : game->chamferConcaveWidth;
+            float cw = dsA->bevelConvexWidth >= 0.0f ? dsA->bevelConvexWidth : game->bevelConvexWidth;
+            float ccw = dsA->bevelConcaveWidth >= 0.0f ? dsA->bevelConcaveWidth : game->bevelConcaveWidth;
             float target_width = (nb->isConcave && ccw >= 0.0f) ? ccw : cw;
-            if (target_width < MIN_CHAMFER_WIDTH) continue;
+            if (target_width < MIN_BEVEL_WIDTH) continue;
 
             float edge_width = target_width;
             if (min_edge < 3.0f * target_width) {
                 edge_width = min_edge / 3.0f;
             }
-            if (edge_width < MIN_CHAMFER_WIDTH) continue;
+            if (edge_width < MIN_BEVEL_WIDTH) continue;
 
             VectorCopy(mapplanes[dsA->side->planenum].normal, normalA);
             VectorCopy(mapplanes[dsB->side->planenum].normal, normalB);
@@ -1337,7 +1337,7 @@ void ChamferSurfaceEdges(entity_t *e)
             dot = DotProduct(normalA, normalB);
             if (dot > 0.866f || dot < -0.866f) continue;
 
-            qboolean isShared[MAX_CHAMFER_VERTS];
+            qboolean isShared[MAX_BEVEL_VERTS];
             memset(isShared, 0, sizeof(isShared));
             for (int k = 0; k < nb->sharedChainLen; k++) {
                 isShared[nb->sharedChainIndicesA[k]] = qtrue;
@@ -1352,7 +1352,7 @@ void ChamferSurfaceEdges(entity_t *e)
                         edges[numEdges].chainIndices[chainLen++] = curr;
                         curr = (curr + 1) % dsA->numVerts;
                     }
-                    if (chainLen >= 2 && numEdges < MAX_CHAMFER_VERTS) {
+                    if (chainLen >= 2 && numEdges < MAX_BEVEL_VERTS) {
                         vec3_t vStart, vEnd;
                         VectorCopy(dsA->verts[edges[numEdges].chainIndices[0]].xyz, vStart);
                         VectorCopy(dsA->verts[edges[numEdges].chainIndices[chainLen - 1]].xyz, vEnd);
@@ -1401,11 +1401,11 @@ void ChamferSurfaceEdges(entity_t *e)
 
         for (nb = surfaceNeighbors[i]; nb; nb = nb->next)
         {
-            float cw = dsA->chamferConvexWidth >= 0.0f ? dsA->chamferConvexWidth : game->chamferConvexWidth;
-            float ccw = dsA->chamferConcaveWidth >= 0.0f ? dsA->chamferConcaveWidth : game->chamferConcaveWidth;
+            float cw = dsA->bevelConvexWidth >= 0.0f ? dsA->bevelConvexWidth : game->bevelConvexWidth;
+            float ccw = dsA->bevelConcaveWidth >= 0.0f ? dsA->bevelConcaveWidth : game->bevelConcaveWidth;
             float target_width = (nb->isConcave && ccw >= 0.0f) ? ccw : cw;
-            if (target_width < MIN_CHAMFER_WIDTH) continue;
-            if (min_edge < 3.0f * target_width && (min_edge / 3.0f) < MIN_CHAMFER_WIDTH) continue;
+            if (target_width < MIN_BEVEL_WIDTH) continue;
+            if (min_edge < 3.0f * target_width && (min_edge / 3.0f) < MIN_BEVEL_WIDTH) continue;
 
             int j = nb->neighborSurfaceNum;
             mapDrawSurface_t *dsB = &mapDrawSurfs[j];
@@ -1416,7 +1416,7 @@ void ChamferSurfaceEdges(entity_t *e)
             dot = DotProduct(faceNormal, normalB);
             if (dot > 0.866f || dot < -0.866f) continue;
 
-            qboolean isShared[MAX_CHAMFER_VERTS];
+            qboolean isShared[MAX_BEVEL_VERTS];
             memset(isShared, 0, sizeof(isShared));
             for (int k = 0; k < nb->sharedChainLen; k++) {
                 isShared[nb->sharedChainIndicesA[k]] = qtrue;
@@ -1427,7 +1427,7 @@ void ChamferSurfaceEdges(entity_t *e)
                 if (isShared[v] && !isShared[prev_v]) {
                     int curr = v;
                     int chainLen = 0;
-                    int chain[MAX_CHAMFER_VERTS];
+                    int chain[MAX_BEVEL_VERTS];
                     
                     while (isShared[curr] && chainLen < dsA->numVerts) {
                         chain[chainLen++] = curr;
@@ -1647,22 +1647,22 @@ static void GenerateAtomicUVsWithXAtlas(mapDrawSurface_t *ds)
 
 /*
 ==================
-MergeChamferStripsIntoParents
+MergeBevelStripsIntoParents
 
 Merges each inset planar fragment (parentSurfaceNum == -1) with its own
-immediate child chamfer strips into an atomic MST_TRIANGLE_SOUP mesh.
+immediate child bevel strips into an atomic MST_TRIANGLE_SOUP mesh.
 ==================
 */
-void MergeChamferStripsIntoParents(entity_t *e)
+void MergeBevelStripsIntoParents(entity_t *e)
 {
     int i, j, k;
     int c_mergedParents = 0;
     int c_mergedStrips = 0;
     int numSurfsAtStart = numMapDrawSurfs;
 
-    qprintf("----- MergeChamferStripsIntoParents -----\n");
+    qprintf("----- MergeBevelStripsIntoParents -----\n");
 
-    for (i = e->firstDrawSurf; i < s_chamferBaseDrawSurfs; i++)
+    for (i = e->firstDrawSurf; i < s_bevelBaseDrawSurfs; i++)
     {
         mapDrawSurface_t *parent = &mapDrawSurfs[i];
         if (parent->numVerts < 3)
@@ -1695,8 +1695,8 @@ void MergeChamferStripsIntoParents(entity_t *e)
 
         parent->numParentIndexes = numOutIndexes;
 
-        // Step 2: Triangulate each child chamfer strip and weld vertices
-        for (j = s_chamferBaseDrawSurfs; j < numSurfsAtStart; j++)
+        // Step 2: Triangulate each child bevel strip and weld vertices
+        for (j = s_bevelBaseDrawSurfs; j < numSurfsAtStart; j++)
         {
             mapDrawSurface_t *strip = &mapDrawSurfs[j];
             if (strip->parentSurfaceNum != i || strip->numVerts < 4)
@@ -2461,7 +2461,7 @@ static void DecimateSingleTrisoup(mapDrawSurface_t *ds)
         }
     }
 
-    // Lock multi-plane, chamfer, and chamfer-adjacent vertices (and UV seams)
+    // Lock multi-plane, bevel, and bevel-adjacent vertices (and UV seams)
     for (int v = 0; v < oldNumVerts; v++) {
         if (!isFree[v]) continue;
         if (vertToTriCount[v] == 0) { isFree[v] = qfalse; continue; }
@@ -3207,7 +3207,7 @@ qboolean DecimateSurfaceWithMeshLib(mapDrawSurface_t *ds)
     settings.maxError              = 0.0f;      // Zero: only topological changes (no vertex moves)
     settings.stabilizer            = 0.001f;    // Helps on perfectly flat planar meshes
     settings.optimizeVertexPos     = false;     // Lock vertex positions absolutely
-    settings.touchBdVerts          = false;     // LOCK boundary verts (chamfer crease)
+    settings.touchBdVerts          = false;     // LOCK boundary verts (bevel crease)
     settings.touchNearBdEdges      = false;     // Also lock edges adjacent to boundary
     settings.maxAngleChange        = 0.0f;      // Allow edge flips for Delaunay quality
     settings.packMesh              = false;
@@ -3228,26 +3228,26 @@ qboolean DecimateSurfaceWithMeshLib(mapDrawSurface_t *ds)
         if (tri->data[fi][0].id >= 0) newNumTris++;
     }
 
-    int numChamferIndexes = ds->numIndexes - ds->numParentIndexes;
-    int *oldChamferIndexes = malloc(numChamferIndexes * sizeof(int));
-    memcpy(oldChamferIndexes, &ds->indexes[ds->numParentIndexes], numChamferIndexes * sizeof(int));
+    int numBevelIndexes = ds->numIndexes - ds->numParentIndexes;
+    int *oldBevelIndexes = malloc(numBevelIndexes * sizeof(int));
+    memcpy(oldBevelIndexes, &ds->indexes[ds->numParentIndexes], numBevelIndexes * sizeof(int));
 
-    int *chamferLocalToGlobal = malloc(ds->numVerts * sizeof(int));
-    int *chamferGlobalToNew = malloc(ds->numVerts * sizeof(int));
-    memset(chamferGlobalToNew, -1, ds->numVerts * sizeof(int));
-    int numChamferVerts = 0;
+    int *bevelLocalToGlobal = malloc(ds->numVerts * sizeof(int));
+    int *bevelGlobalToNew = malloc(ds->numVerts * sizeof(int));
+    memset(bevelGlobalToNew, -1, ds->numVerts * sizeof(int));
+    int numBevelVerts = 0;
 
-    for (int i = 0; i < numChamferIndexes; i++) {
-        int gIdx = oldChamferIndexes[i];
-        if (chamferGlobalToNew[gIdx] == -1) {
-            chamferGlobalToNew[gIdx] = (int)newNumPts + numChamferVerts;
-            chamferLocalToGlobal[numChamferVerts] = gIdx;
-            numChamferVerts++;
+    for (int i = 0; i < numBevelIndexes; i++) {
+        int gIdx = oldBevelIndexes[i];
+        if (bevelGlobalToNew[gIdx] == -1) {
+            bevelGlobalToNew[gIdx] = (int)newNumPts + numBevelVerts;
+            bevelLocalToGlobal[numBevelVerts] = gIdx;
+            numBevelVerts++;
         }
     }
 
-    int totalNewVerts = (int)newNumPts + numChamferVerts;
-    int totalNewIndexes = newNumTris * 3 + numChamferIndexes;
+    int totalNewVerts = (int)newNumPts + numBevelVerts;
+    int totalNewIndexes = newNumTris * 3 + numBevelIndexes;
 
     drawVert_t *newVerts = malloc(totalNewVerts * sizeof(drawVert_t));
     int *newIndexes = malloc(totalNewIndexes * sizeof(int));
@@ -3262,8 +3262,8 @@ qboolean DecimateSurfaceWithMeshLib(mapDrawSurface_t *ds)
         newVerts[v].st[1] = attrs.uvCoords[v].y;
     }
 
-    for (int v = 0; v < numChamferVerts; v++) {
-        newVerts[(int)newNumPts + v] = ds->verts[chamferLocalToGlobal[v]];
+    for (int v = 0; v < numBevelVerts; v++) {
+        newVerts[(int)newNumPts + v] = ds->verts[bevelLocalToGlobal[v]];
     }
 
     int idxOut = 0;
@@ -3275,9 +3275,9 @@ qboolean DecimateSurfaceWithMeshLib(mapDrawSurface_t *ds)
     }
 
     int newNumParentIndexes = idxOut;
-    for (int i = 0; i < numChamferIndexes; i++) {
-        int gIdx = oldChamferIndexes[i];
-        newIndexes[idxOut++] = chamferGlobalToNew[gIdx];
+    for (int i = 0; i < numBevelIndexes; i++) {
+        int gIdx = oldBevelIndexes[i];
+        newIndexes[idxOut++] = bevelGlobalToNew[gIdx];
     }
 
     free(ds->verts);
@@ -3291,9 +3291,9 @@ qboolean DecimateSurfaceWithMeshLib(mapDrawSurface_t *ds)
 
     free(localToGlobal);
     free(globalToLocal);
-    free(oldChamferIndexes);
-    free(chamferLocalToGlobal);
-    free(chamferGlobalToNew);
+    free(oldBevelIndexes);
+    free(bevelLocalToGlobal);
+    free(bevelGlobalToNew);
     free(attrs.uvCoords);
     mrTriangulationFree(tri);
     mrMeshFree(mesh);

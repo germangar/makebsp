@@ -10,7 +10,7 @@ Makebsp is a high-performance idTech 3 BSP compiler modernization based on the o
     - [1. High-Performance Ray Tracing (Intel Embree)](#1-high-performance-ray-tracing-intel-embree)
     - [2. 32-bit Floating Point Pipeline](#2-32-bit-floating-point-pipeline)
     - [3. Improved Model Support (misc_model)](#3-improved-model-support-misc_model)
-    - [4. Automatic Edge Chamfering](#4-automatic-edge-chamfering)
+    - [4. Automatic Edge Beveling](#4-automatic-edge-beveling)
     - [5. Deluxe Mapping V2](#5-deluxe-mapping-v2)
     - [6. Macro Ambient Occlusion (MAO)](#6-macro-ambient-occlusion-mao)
     - [7. Brush-to-Light Generation (func_light)](#7-brush-to-light-generation-func_light)
@@ -50,7 +50,7 @@ Makebsp is a high-performance idTech 3 BSP compiler modernization based on the o
 > makebsp.exe -game <gamename> -leaktest -fast -samplesize 8 <mapname>
 > makelight.exe -game <gamename> -fast <mapname>
 > ```
-> * **What `-fast` does in `makebsp`**: It ignores requests for high-resolution lightmaps (overriding `q3map_maxsamplesize`) and completely disables edge chamfering to prioritize raw compilation speed.
+> * **What `-fast` does in `makebsp`**: It ignores requests for high-resolution lightmaps (overriding `q3map_maxsamplesize`) and completely disables edge beveling to prioritize raw compilation speed.
 > * **What `-fast` does in `makelight`**: It enables an optimized, rasterized voxelization mode with CSR filters, and forces a simplified, faster uniform path for radiosity calculations (skipping high-quality trisoup radiosity).
 > 
 > **DEFAULT (For standard, good quality compilations)**:
@@ -92,12 +92,12 @@ The legacy BSP-traversal ray caster has been replaced with the industry-standard
     - **LightWave:** `.lwo`
     - **Inter-Quake Model:** `.iqm`
 
-### 4. Automatic Edge Chamfering
+### 4. Automatic Edge Beveling
 A highly requested feature that visually rounds the sharp edges of structural and detail brushes, creating a bevel effect.
 - **Natural Highlights:** Prevents the classic "razor sharp" look of early 3D engines and naturally catches specular highlights on corners.
-- **Deep Control Hierarchy:** Chamfer width and concave/convex joint separation can be controlled globally via CLI or JSON profiles, overridden per-material in `.shader` files, or finely tuned on a per-entity basis using entity keys.
+- **Deep Control Hierarchy:** Bevel width and concave/convex joint separation can be controlled globally via CLI or JSON profiles, overridden per-material in `.shader` files, or finely tuned on a per-entity basis using entity keys.
 - **T-Junction Preservation:** Integrates perfectly with the engine's T-junction fixing logic to guarantee watertight, crack-free meshes even after subdivision and corner contraction.
-- **Geometry Optimization (Trisoup Conversion):** As a byproduct of the chamfering pass, fragmented planar surfaces are automatically promoted and merged into larger, continuous triangle soups. This significantly reduces draw calls and ensures seamless lightmap filtering across complex brushwork that would otherwise be split into hundreds of individual surfaces.
+- **Geometry Optimization (Trisoup Conversion):** As a byproduct of the beveling pass, fragmented planar surfaces are automatically promoted and merged into larger, continuous triangle soups. This significantly reduces draw calls and ensures seamless lightmap filtering across complex brushwork that would otherwise be split into hundreds of individual surfaces.
 
 ### 5. Deluxe Mapping V2
 An improved, irradiance-preserving deluxe mapping system.
@@ -242,8 +242,8 @@ List of additions and modifications made to shader parsing and features compared
 - **q3map_lightColor <R G B>**: Alias for `q3map_lightRGB`. Sets the light emission color for the surface.
 - **q3map_maxsamplesize <value>**: Enforces a minimum lightmap resolution (quality floor) by establishing a maximum limit on the surface's `samplesize` value. Ignored during `-fast` compilations.
 - **q3map_minsmooth <value>**: Enforces a minimum lightmap smooth filter radius. It only acts if the global setting has a smaller smooth value than the requested minimum. Can be overridden by an entity's `smooth` key.
-- **q3map_chamfer_convexwidth <value>**: Overrides the width of the chamfered strip generated on convex edges for this material.
-- **q3map_chamfer_concavewidth <value>**: Overrides the width of the chamfered strip generated on concave (inner) joints for this material. Set to 0 to disable concave chamfering.
+- **q3map_bevel_convexwidth <value>**: Overrides the width of the beveled strip generated on convex edges for this material.
+- **q3map_bevel_concavewidth <value>**: Overrides the width of the beveled strip generated on concave (inner) joints for this material. Set to 0 to disable concave beveling.
 
 ### Color Handling
 - **Global Application:** The new color processing pipeline applies globally. It works for shader commands (e.g., `q3map_lightRGB`, `q3map_lightColor`, `q3map_vertexcolor`) as well as entity keys (e.g., `color`, `_color`).
@@ -325,8 +325,8 @@ List of additions and modifications made to shader parsing and features compared
 - **blocksize**: Global size of BSP map splitting blocks (e.g., 1024).
 - **enforcesamplesize**: Forces makebsp to subdivide brushes to match the requested lightmap sample size. Integer boolean (1 or 0). Default 1.
 - **patchtris**: Enables the global patch cooking: every world bezier patch is converted to triangle soup as if wrapped in a `func_trisoup` (0/1). Tolerance comes from the worldspawn `trisoup_subdivide` key or the game profile default. Equivalent to the `-patchtris` CLI switch, which still wins over this key. Defaults to the game profile `patchtris` flag (off).
-- **chamfer_convexwidth**: Global override for the width of the convex chamfer strips on worldspawn brushes.
-- **chamfer_concavewidth**: Global override for the width of the concave chamfer strips on worldspawn brushes.
+- **bevel_convexwidth**: Global override for the width of the convex bevel strips on worldspawn brushes.
+- **bevel_concavewidth**: Global override for the width of the concave bevel strips on worldspawn brushes.
 
 ### Entity: misc_model
 
@@ -386,8 +386,8 @@ An iterative plane-trimming CSG cutting tool for `misc_model` entities. It allow
 - **castshadows**: Enable (1) or disable (0) the entity's brushes from casting shadows into the lightmap. Default 1.
 - **modelgroup**: Links `misc_model`s to this entity. Models with the matching `modelgroup` name will be bundled with it.
 - **decalgroup**: Used by `_decal` entities. If the `_decal` entity specifies a `decalgroup` key, its projection will only be applied to brushes, patches, and models that share the exact same `decalgroup` name.
-- **chamfer_convexwidth**: Overrides the chamfer width for convex edges on this group's surfaces.
-- **chamfer_concavewidth**: Overrides the chamfer width for concave edges on this group's surfaces.
+- **bevel_convexwidth**: Overrides the bevel width for convex edges on this group's surfaces.
+- **bevel_concavewidth**: Overrides the bevel width for concave edges on this group's surfaces.
 - **nosolid**: (Aliases: `nonsolid`, or `collisiontype` with value `none`, `nosolid`, `nonsolid`, or `0`). Makes the entire entity render-only: its brushes produce no collision brushes in the BSP (they are forced to detail and excluded from all leafbrush references and from the brush lumps), and its solid patches no longer generate the invisible collision twin when cooked through `-patchtris`. Rendering is fully preserved. If such geometry is the only thing sealing the map, the map will leak — this is intended.
 
 **Terrain** *(This is the original untouched and unverified q3map terrain.)*
@@ -415,8 +415,8 @@ Converts standard map brushes into a continuous, smoothed triangle soup (mesh). 
 - **samplesize**: (Alias: `lightmapsamplesize`). Overrides the lightmap sample size for this entity's surfaces.
 - **enforcesamplesize**: Subdivide the surfaces if they can't match the samplesize. Integer boolean (1 or 0).
 - **decalgroup**: Used by `_decal` entities. If the `_decal` entity specifies a `decalgroup` key, its projection will only be applied to brushes, patches, and models that share the exact same `decalgroup` name.
-- **chamfer_convexwidth**: To do (Currently inactive because brushes are converted to a trisoup prior to the chamfering pass).
-- **chamfer_concavewidth**: To do (Currently inactive because brushes are converted to a trisoup prior to the chamfering pass).
+- **bevel_convexwidth**: To do (Currently inactive because brushes are converted to a trisoup prior to the beveling pass).
+- **bevel_concavewidth**: To do (Currently inactive because brushes are converted to a trisoup prior to the beveling pass).
 
 ### Entity: func_light
 
@@ -461,8 +461,8 @@ Converts standard map brushes into a continuous, smoothed triangle soup (mesh). 
 - **castshadows**: Enable (1) or disable (0) the entity's brushes from casting shadows into the lightmap. Default 1.
 - **modelgroup**: Links `misc_model`s to this entity. Models with the matching `modelgroup` name will be bundled with it.
 - **decalgroup**: Used by `_decal` entities. If the `_decal` entity specifies a `decalgroup` key, its projection will only be applied to brushes, patches, and models that share the exact same `decalgroup` name.
-- **chamfer_convexwidth**: Overrides the chamfer width for convex edges on this entity's surfaces.
-- **chamfer_concavewidth**: Overrides the chamfer width for concave edges on this entity's surfaces.
+- **bevel_convexwidth**: Overrides the bevel width for convex edges on this entity's surfaces.
+- **bevel_concavewidth**: Overrides the bevel width for concave edges on this entity's surfaces.
 - **nosolid**: (Aliases: `nonsolid`, or `collisiontype` with value `none`, `nosolid`, `nonsolid`, or `0`). Makes the entity render-only: its brushes produce no collision brushes in the BSP (they are forced to detail and excluded from all leafbrush references and from the brush lumps), and its solid patches no longer generate the invisible collision twin when cooked through `-patchtris`. Rendering and light emission are fully preserved. If such geometry is the only thing sealing the map, the map will leak — this is intended.
 
 ### Entity: light
@@ -568,7 +568,7 @@ Used to compile a `.map` file into a `.bsp` file.
 - `-enforceSampleSize <0|1>`: If enabled (1), strictly follows the sample size defined in shaders or globally, forcing subdivision if necessary.
 - `-guessuvs`: [Experimental] Automatically calculates optimal UV packing resolution for triangle soup (models) before repacking.
 - `-patchtris <F>`: Converts every world bezier patch into a continuous triangle soup, as if each patch had been individually wrapped in a `func_trisoup` entity. Cooked patches receive unique lightmap UVs (xatlas) and weld with adjacent triangle soups; solid patches keep their collision through an invisible clip surface. Wrapped patches (cylinders) get their seam closed: coincident end columns/rows are detected, position-snapped to their midpoint, and their normals averaged, removing the classic patch shading seam and hairline cracks. Texture UVs are untouched (a wrapped surface inherently requires a texture seam), and `misc_model` geometry is never affected. `<F>` is the flattening error tolerance in world units (smaller = finer; `0` = use the worldspawn `trisoup_subdivide` key or the game profile default). The cook can also be enabled without the CLI via the game profile `patchtris` flag or the worldspawn `patchtris` key (the CLI switch wins over both). Patches inside explicit `func_trisoup` entities are left alone and keep their own per-entity settings. Patches with invisible (`nodraw`) or sky shaders stay native; all visible patches are cooked — including lightmap-less materials such as environment-mapped chrome.
-- `-map2obj`: Compile mode that runs the full BSP compilation (all standard switches compose as usual) but writes the result as a Wavefront `.obj`/`.mtl` model next to the map instead of the `.bsp` file. Bezier patches are always cooked to triangle soup (`-patchtris` semantics are forced; an explicit `-patchtris <F>` overrides the tolerance, otherwise the worldspawn/profile default of 6.0 world units applies) and the resulting soups weld with adjacent trisoups for seamless curve/brush unions. Only visible geometry is exported — the cooked patches' invisible collision twins, shader-skipped patches, and `surfaceparm nodraw` surfaces are not included. Inline visibility is skipped and no `.bsp`/`.srf` files are written. Every draw surface is exported faithfully as compiled (brush faces with chamfer strips, welded triangle soups, decals), grouped per surface (q3map2-style `g` groups under one object). Materials carry the raw shader name (`newmtl`/`usemtl textures/...`), so map editors resolve them to the actual shader and render textured immediately; `map_Kd` references the extension-less shader path for easy re-import into `.map` files. Axis conversion is Q3 Z-up -> OBJ Y-up (X=X, Y=Z, Z=-Y), the exact inverse of makebsp's `misc_model` and NetRadiant's `assmodel` importers, so exported models display correctly in the editor and re-compile identically through `misc_model`. Prints a per-type summary (planar/trisoup surfaces, verts, faces, skipped patches/flares). The optional worldspawn key `map2model_scale <F>` uniformly scales the exported model by `F` (about the world origin, affecting positions only — UVs, normals, and geometry connectivity are untouched). It is only read in model export modes (`-map2obj`/`-map2ase`) and ignored otherwise; a missing or non-positive value leaves the model unscaled.
+- `-map2obj`: Compile mode that runs the full BSP compilation (all standard switches compose as usual) but writes the result as a Wavefront `.obj`/`.mtl` model next to the map instead of the `.bsp` file. Bezier patches are always cooked to triangle soup (`-patchtris` semantics are forced; an explicit `-patchtris <F>` overrides the tolerance, otherwise the worldspawn/profile default of 6.0 world units applies) and the resulting soups weld with adjacent trisoups for seamless curve/brush unions. Only visible geometry is exported — the cooked patches' invisible collision twins, shader-skipped patches, and `surfaceparm nodraw` surfaces are not included. Inline visibility is skipped and no `.bsp`/`.srf` files are written. Every draw surface is exported faithfully as compiled (brush faces with bevel strips, welded triangle soups, decals), grouped per surface (q3map2-style `g` groups under one object). Materials carry the raw shader name (`newmtl`/`usemtl textures/...`), so map editors resolve them to the actual shader and render textured immediately; `map_Kd` references the extension-less shader path for easy re-import into `.map` files. Axis conversion is Q3 Z-up -> OBJ Y-up (X=X, Y=Z, Z=-Y), the exact inverse of makebsp's `misc_model` and NetRadiant's `assmodel` importers, so exported models display correctly in the editor and re-compile identically through `misc_model`. Prints a per-type summary (planar/trisoup surfaces, verts, faces, skipped patches/flares). The optional worldspawn key `map2model_scale <F>` uniformly scales the exported model by `F` (about the world origin, affecting positions only — UVs, normals, and geometry connectivity are untouched). It is only read in model export modes (`-map2obj`/`-map2ase`) and ignored otherwise; a missing or non-positive value leaves the model unscaled.
 - `-map2ase`: Compile mode identical to `-map2obj` (full BSP compilation, patches always cooked to triangle soup, inline visibility skipped, no `.bsp`/`.srf` files written, honors the `map2model_scale` worldspawn key) but writes a single ASCII Scene Export `.ase` model next to the map instead of OBJ/MTL. The layout is built for the assimp ASE reader — the same importer makebsp uses for `misc_model` — so exported models round-trip through the compiler: one `*GEOMOBJECT` per draw surface named `mat<material>model<model>surf<surface>`, positions in raw Q3 Z-up space (assimp applies its own Z-up -> Y-up root transform on load, exactly the inverse of makebsp's model importer), and texture coordinates carrying the same V-flipped values as the OBJ export (undone by the importer's `aiProcess_FlipUVs` pass, which treats every format alike). `*MESH_NORMALS` is placed after `*MESH_FACE_LIST` and interleaved per face (`*MESH_FACENORMAL` followed by three `*MESH_VERTEXNORMAL` corner entries): assimp sizes its normal storage from the parsed face list and matches vertex normals to the active face by index, so any other ordering silently discards the compiled smooth normals. Faces use the same (a, c, b) winding as the OBJ export, each surface is typed via `*COMMENT "SURFACETYPE ..."`, and the `*MATERIAL_LIST` contains only the shaders actually used, with the raw shader name and an extension-less `*BITMAP` path. Surfaces whose every triangle was rejected as degenerate emit no object. Prints the same per-type summary as `-map2obj`.
 - `-heightmap <path|dir> [anchor] [range <anchor> <lo> <hi>] [-channel <c>] [-o <path>] [-embed]`: Side-tool mode (runs instead of a BSP compile) that re-anchors a greyscale heightmap **in place** so its 0..255 range is fully usable — useful for normalmaps that carry a heightmap in their alpha channel, or standalone `_h`/`_height` textures that were authored with a compressed contrast or offset. Supported image formats are TGA/BMP/PNG; VFS-relative paths (loose files or files inside a `.pk3`/`.pak`) are resolved through the game's search paths, and the processed result is always written back as a **loose file at the same relative path** under the writable game dir (so packed inputs become loose overrides). A directory argument switches to **batch mode**: the tree is scanned recursively and two file families are processed (image extensions `tga/png/bmp` only) — standalone heightmaps (`_h`, `_height`, `_hmap`, `_offset`, `_disp`, re-anchored via their luma) and height-in-alpha normalmaps (`_norm`, `_nrm`, `_local`, `_ddn`, `_n`, `_nh`, re-anchored via their alpha channel, RGB preserved); with `-embed`, standalone results are additionally pushed into the alpha of a same-directory sibling normalmap. **jpg/jpeg is deliberately excluded everywhere** (batch, single-file, and embed targets): it is a degrading format, the toolchain has no jpg writer, and heightmaps/normalmaps should not be stored in one — a jpg input is skipped with a notice instead of processed or lost. The `top` transform is **idempotent**: files already at the top of their range (including a `_norm` whose alpha was just refreshed by an embed from its own `_h`) are detected as unchanged and left untouched on disk, so re-running a batch over the same tree changes nothing. Each file is reported individually; flat images (min == max) and files that fail to load or are read-only are logged and skipped without aborting the run, and a final `processed/failed` summary is printed. Files inside `.pk3`/`.pak` archives are not unpacked by batch mode. `anchor` (default `top`) shifts the range without stretching it: `top` moves the maximum to 255, `bottom` moves the minimum to 0, `center` recenters the mid-point on 127.5. `range <anchor> <lo> <hi>` both offsets **and stretches**, mapping the input range onto `[lo, hi]` with the given anchor pinning which input extremum lands on the target (e.g. `range bottom 0 127` remaps a 0..255 file into a half-range 0..127 band; `range center -8 8` produces a signed ±8 bump band around the neutral 127.5). `-channel <rgb|a|r|g|b|luma>` selects which channel is read/overwritten (default: alpha for normalmaps, luma for standalone maps; `rgb` is a no-op channel that writes through unchanged, useful with `-embed`). `-o <path>` writes to an explicit output file instead of overwriting the input. `-embed` additionally injects the processed heightmap into the alpha channel of the **same-directory** sibling normalmap (`_norm`/`_nrm`/`_local`/`_ddn`/`_n`/`_nh`), but only when a matching-size normalmap exists next to the heightmap (no cross-directory search, so PBR `albedo_norm` pairs are never touched by accident); if it is missing or a different size the embed is skipped with a notice. Flat inputs (min == max) are reported and left untouched.
 - `-noautocaulk`: Disables early automatic face caulking (by default, makebsp automatically strips and caulks redundant coplanar, contained, or fully submerged faces before BSP construction).
@@ -590,18 +590,18 @@ Used to compile a `.map` file into a `.bsp` file.
 - `-nosubdivide`: Disable subdivision of large surfaces.
 - `-nocurves`: Ignore all curved surfaces (patches).
 - `-notjunc`: Skip T-junction narrowing and fixing.
-- `-chamferedges`: Enables automatic edge chamfering for smooth corner lighting (automatically skipped when compiling with `-fast`).
-- `-nochamferedges`: Explicitly disables edge chamfering (overrides game profile defaults).
-- `-chamfernosubdivide`: Disables T-junction surface splitting prior to chamfering.
+- `-beveledges`: Enables automatic edge beveling for smooth corner lighting (automatically skipped when compiling with `-fast`).
+- `-nobeveledges`: Explicitly disables edge beveling (overrides game profile defaults).
+- `-bevelnosubdivide`: Disables T-junction surface splitting prior to beveling.
 - `-mergetrisoups <0|1>`: Enable/disable global merging of adjacent planar triangle soups (default 1).
 - `-nodecimateplanar`: Disable the planar trisoup decimation pass.
-- `-chamferconvexwidth <V>`: Sets the global size of convex chamfer strips (default 1.25).
-- `-chamferconcavewidth <V>`: Sets the global size of concave chamfer strips (< 0 uses convex width, 0 skips concave chamfers).
+- `-bevelconvexwidth <V>`: Sets the global size of convex bevel strips (default 1.25).
+- `-bevelconcavewidth <V>`: Sets the global size of concave bevel strips (< 0 uses convex width, 0 skips concave bevels).
 - `-saveprt`: Do not delete the .prt file after processing.
 - `-leaktest`: Abort immediately if a leak is found.
 - `-v`: Enable verbose output.
 - `-threads <N>`: Manually set the number of worker threads.
-- `-fast`: Drop quality for quick development tests (disables edge chamfering and ignores `q3map_maxsamplesize`).
+- `-fast`: Drop quality for quick development tests (disables edge beveling and ignores `q3map_maxsamplesize`).
 
 **Other Main Switches**
 These switches change the primary mode of the executable.
@@ -656,7 +656,7 @@ These switches change the primary mode of the executable.
 - `-supersample <radius>`: Enable trace-time supersampling using a 8x jittered pattern. The radius defines the spread of the jitter in world units (e.g., 0.5 or 1.0). Set to 0 to disable.
 
 **Performance & Debug**
-- `-fast`: Drop quality for quick tests (disables edge chamfering in makebsp).
+- `-fast`: Drop quality for quick tests (disables edge beveling in makebsp).
 - `-lowmem`: Enables memory-mapped file mode to reduce RAM usage on extremely large maps.
 - `-opencl <0|1>`: Enable (1) or disable (0) OpenCL GPU acceleration for supported passes.
 - `-embree_packet <1|4|8|16>`: Select the Embree CPU traversal packet width. `1` is the shipped scalar default and preserves bit parity; `4`, `8`, and `16` enable packet traversal for testing.

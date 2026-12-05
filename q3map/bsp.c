@@ -42,7 +42,7 @@ qboolean fakemap;
 qboolean notjunc;
 qboolean nomerge;
 qboolean nofog;
-qboolean chamfernosubdivide;
+qboolean bevelnosubdivide;
 qboolean mergetrisoups = qtrue;
 qboolean patchtris = qfalse;
 modelExportFormat_t modelExportFormat = MODEL_EXPORT_NONE;
@@ -279,15 +279,15 @@ void ProcessWorldModel(void)
         MergeSides(e, tree); // !@# testing
     }
 
-    if (game->chamferEdges && !chamfernosubdivide)
+    if (game->bevelEdges && !bevelnosubdivide)
     {
         ChopTjunctions(e);
     }
 
-    if (game->chamferEdges)
+    if (game->bevelEdges)
     {
-        ChamferSurfaceEdges(e);
-        MergeChamferStripsIntoParents(e);
+        BevelSurfaceEdges(e);
+        MergeBevelStripsIntoParents(e);
         
 #ifdef DECIMATE_PLANAR_WITH_MESHLIB
         {
@@ -315,7 +315,7 @@ void ProcessWorldModel(void)
         }
     }
 
-    if (!notjunc && !(game->chamferEdges && !chamfernosubdivide))
+    if (!notjunc && !(game->bevelEdges && !bevelnosubdivide))
     {
         FixTJunctions(e);
     }
@@ -409,15 +409,15 @@ void ProcessSubModel(void)
             MergeSides(e, tree); // !@# testing
         }
 
-        if (game->chamferEdges && !chamfernosubdivide)
+        if (game->bevelEdges && !bevelnosubdivide)
         {
             ChopTjunctions(e);
         }
 
-        if (game->chamferEdges)
+        if (game->bevelEdges)
         {
-            ChamferSurfaceEdges(e);
-            MergeChamferStripsIntoParents(e);
+            BevelSurfaceEdges(e);
+            MergeBevelStripsIntoParents(e);
             MergeParentedTrisoups(e);
         }
 
@@ -432,7 +432,7 @@ void ProcessSubModel(void)
         }
 
     // add in any vertexes required to fix tjunctions
-    if (!notjunc && !(game->chamferEdges && !chamfernosubdivide))
+    if (!notjunc && !(game->bevelEdges && !bevelnosubdivide))
     {
         FixTJunctions(e);
     }
@@ -1146,31 +1146,31 @@ int main(int argc, char **argv)
             noautocaulk = qtrue;
             _printf("early face auto-caulking disabled\n");
         }
-        else if (!strcmp(argv[i], "-chamferedges"))
+        else if (!strcmp(argv[i], "-beveledges"))
         {
-            game->chamferEdges = qtrue;
-            _printf("edge chamfering enabled\n");
+            game->bevelEdges = qtrue;
+            _printf("edge beveling enabled\n");
         }
-        else if (!strcmp(argv[i], "-nochamferedges"))
+        else if (!strcmp(argv[i], "-nobeveledges"))
         {
-            game->chamferEdges = qfalse;
-            _printf("edge chamfering disabled\n");
+            game->bevelEdges = qfalse;
+            _printf("edge beveling disabled\n");
         }
-        else if (!strcmp(argv[i], "-chamfernosubdivide"))
+        else if (!strcmp(argv[i], "-bevelnosubdivide"))
         {
-            chamfernosubdivide = qtrue;
-            _printf("T-junction surface splitting before chamfering disabled\n");
+            bevelnosubdivide = qtrue;
+            _printf("T-junction surface splitting before beveling disabled\n");
         }
-        else if (!strcmp(argv[i], "-chamferconvexwidth"))
+        else if (!strcmp(argv[i], "-bevelconvexwidth"))
         {
-            game->chamferConvexWidth = atof(argv[i + 1]);
-            _printf("chamfer convex width = %f\n", game->chamferConvexWidth);
+            game->bevelConvexWidth = atof(argv[i + 1]);
+            _printf("bevel convex width = %f\n", game->bevelConvexWidth);
             i++;
         }
-        else if (!strcmp(argv[i], "-chamferconcavewidth"))
+        else if (!strcmp(argv[i], "-bevelconcavewidth"))
         {
-            game->chamferConcaveWidth = atof(argv[i + 1]);
-            _printf("chamfer concave width = %f\n", game->chamferConcaveWidth);
+            game->bevelConcaveWidth = atof(argv[i + 1]);
+            _printf("bevel concave width = %f\n", game->bevelConcaveWidth);
             i++;
         }
         else if (!strcmp(argv[i], "-mergetrisoups"))
@@ -1277,9 +1277,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-fast"))
         {
             g_fast = qtrue;
-            game->chamferEdges = qfalse;
+            game->bevelEdges = qfalse;
             mergetrisoups = qfalse;
-            _printf("fast compilation mode enabled (disabling edge chamfering and trisoup merging)\n");
+            _printf("fast compilation mode enabled (disabling edge beveling and trisoup merging)\n");
         }
         else if (!strcmp(argv[i], "-samplesize"))
         {
@@ -1345,10 +1345,10 @@ int main(int argc, char **argv)
         _printf("model export: inline visibility skipped\n");
     }
 
-    if (g_fast && (game->chamferEdges))
+    if (g_fast && (game->bevelEdges))
     {
-        _printf("Note: -fast mode enabled, disabling edge chamfering.\n");
-        game->chamferEdges = qfalse;
+        _printf("Note: -fast mode enabled, disabling edge beveling.\n");
+        game->bevelEdges = qfalse;
     }
 
     if (g_fast && mergetrisoups)
@@ -1376,11 +1376,11 @@ int main(int argc, char **argv)
         _printf("   nomerge        = don't merge brush faces\n"
                 "   notjunc        = skip T-junction narrowing and fixing\n"
                 "   noautocaulk    = disable early face auto-caulking\n"
-                "   chamferedges   = enable edge chamfering for smooth corner lighting\n"
-                "   nochamferedges = explicitly disable edge chamfering\n"
-                "   chamfernosubdivide = disable T-junction surface splitting before chamfering\n"
-                "   chamferconvexwidth  = size of the convex chamfer strip (default 1.25)\n");
-        _printf("   chamferconcavewidth = size of concave chamfer strips (< 0 uses -chamferconvexwidth, 0 skips concave chamfers)\n"
+                "   beveledges   = enable edge beveling for smooth corner lighting\n"
+                "   nobeveledges = explicitly disable edge beveling\n"
+                "   bevelnosubdivide = disable T-junction surface splitting before beveling\n"
+                "   bevelconvexwidth  = size of the convex bevel strip (default 1.25)\n");
+        _printf("   bevelconcavewidth = size of concave bevel strips (< 0 uses -bevelconvexwidth, 0 skips concave bevels)\n"
                 "   mergetrisoups <0/1> = enable/disable global merging of adjacent triangle soups (default 1)\n"
                 "   patchtris <F>       = cook all bezier patches to triangle soup\n"
                 "                         at flattening error F world units\n"
@@ -1406,7 +1406,7 @@ int main(int argc, char **argv)
                 "   basepath <P>   = set the base filesystem path to P\n"
                 "   game <G>       = set the active game profile to G\n"
                 "   fakemap        = generate a fakemap.map after processing\n"
-                "   fast           = fast compile (ignores q3map_maxsamplesize, disables chamfering and trisoup merging)\n");
+                "   fast           = fast compile (ignores q3map_maxsamplesize, disables beveling and trisoup merging)\n");
         _printf("   saveprt        = do not delete the .prt file after processing\n"
                 "   samplesize <N> = set the default lightmap sample size to NxN\n"
                 "\n"
