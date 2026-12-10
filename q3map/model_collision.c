@@ -860,8 +860,14 @@ static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
 ====================
 WriteCollisionOBJ
 
-Writes multiple collision meshes into a single OBJ file.
+Writes multiple collision meshes into a single OBJ file for debugging.
 Q3 Z-up -> OBJ Y-up (X=X, Y=Z, Z=-Y)
+
+The internal collision triangles follow the Quake winding convention, which
+is the reverse of the standard OBJ/CCW convention (see MapPlaneFromPoints and
+the model extrusion normal). The face order is swapped on export so the dump
+shows the same outward-facing surfaces as the source model in a standard OBJ
+viewer.
 ====================
 */
 static void WriteCollisionOBJ(colMesh_t **collision_meshes, int num_collision_meshes, const char *filename)
@@ -875,6 +881,7 @@ static void WriteCollisionOBJ(colMesh_t **collision_meshes, int num_collision_me
 
     fprintf(f, "# Unified Collision OBJ: %d meshes\n", num_collision_meshes);
     fprintf(f, "# Axis swap: Q3 Z-up -> OBJ Y-up (X=X, Y=Z, Z=-Y)\n");
+    fprintf(f, "# Winding: internal Quake convention reversed to OBJ CCW\n");
 
     int vertexOffset = 0;
     for (int i = 0; i < num_collision_meshes; i++)
@@ -891,13 +898,13 @@ static void WriteCollisionOBJ(colMesh_t **collision_meshes, int num_collision_me
             fprintf(f, "v %f %f %f\n", m->verts[v][0], m->verts[v][2], -m->verts[v][1]);
         }
 
-        /* Faces (1-indexed + offset) */
+        /* Faces (1-indexed + offset), reversed winding for OBJ/CCW */
         for (int t = 0; t < m->numTris; t++)
         {
             fprintf(f, "f %d %d %d\n",
                     m->tris[t][0] + vertexOffset + 1,
-                    m->tris[t][1] + vertexOffset + 1,
-                    m->tris[t][2] + vertexOffset + 1);
+                    m->tris[t][2] + vertexOffset + 1,
+                    m->tris[t][1] + vertexOffset + 1);
         }
 
         vertexOffset += m->numVerts;
