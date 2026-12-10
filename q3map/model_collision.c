@@ -47,7 +47,8 @@ static int c_degenerate_hulls = 0;
 
 static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
                                    int *indexes, int numIndexes,
-                                   const char *debugName);
+                                   const char *debugName,
+                                   qboolean fillHoles);
 
 const char *CategoryString(modelCategory_t cat)
 {
@@ -748,7 +749,8 @@ Returns the MRMesh (caller must free with mrMeshFree).
 */
 static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
                                    int *indexes, int numIndexes,
-                                   const char *debugName)
+                                   const char *debugName,
+                                   qboolean fillHoles)
 {
     int i;
 
@@ -810,6 +812,11 @@ static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
     }
 
     /* --- Step 5: Fill holes --- */
+    /* Boundary loops are only defects for volume-oriented collision categories
+       (object/wrap). For surface categories (extrude/terrain) the outer border
+       of an open mesh is part of the model; filling it creates large caps that
+       extrusion turns into collision brushes spanning the whole model. */
+    if (fillHoles)
     {
         MREdgePath *holeEdges = mrMeshFindHoleRepresentiveEdges(mesh);
         if (holeEdges && holeEdges->size > 0)
@@ -822,6 +829,10 @@ static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
         {
             mrEdgePathFree(holeEdges);
         }
+    }
+    else
+    {
+        _printf("  hole fill skipped for surface collision (%s)\n", debugName);
     }
 
     /* Verify holes after filling */
@@ -944,9 +955,12 @@ void CreateCollisionTris(modelInstance_t *inst)
         colMesh->shaderInfo = raw->shaderInfo;
 
         /* --- MeshLib path --- */
+        /* Only volume-oriented categories treat boundary loops as defects. */
+        qboolean fillHoles = (inst->category != MC_EXTRUDE &&
+                              inst->category != MC_TERRAIN);
         MRMesh *healed = HealAndDecimateMesh(meshVerts, raw->numVerts,
                                              meshIndexes, raw->numTris * 3,
-                                             inst->modelName);
+                                             inst->modelName, fillHoles);
         if (healed)
         {
             const MRVector3f *pts = mrMeshPoints(healed);
