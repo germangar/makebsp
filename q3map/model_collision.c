@@ -31,6 +31,17 @@ This file is part of Quake III Arena source code.
 #define MIN_FUNC_CLIP_DENSITY 100.0f               // Minimum standardized density for a func_static group
 #define MIN_FUNC_CLIP_BRUSHCOUNT 50                // Minimum brush count for a func_static group
 #define MAX_CLIP_ENTITY_GROUPS MAX_MODEL_INSTANCES // Max number of clip entity groups
+
+/* Collision decimation policy (R2). Density is triangles per 128x128 units of
+   surface area, which (unlike the AABB-volume density) is rotation invariant.
+   A density of 10 is roughly an equilateral triangle with 61-unit edges, i.e.
+   already larger than a player needs to stand on. Meshes at or below that
+   density are cheap enough to keep raw, up to an absolute triangle budget. */
+#define COLLISION_DECIMATE_SKIP_DENSITY 10.0f
+#define COLLISION_DECIMATE_SKIP_MAX_TRIS_SURFACE 1024
+#define COLLISION_DECIMATE_SKIP_MAX_TRIS_VOLUME 4096
+#define COLLISION_DECIMATE_MAX_ERROR_SURFACE 2.0f
+#define COLLISION_DECIMATE_MAX_ERROR_VOLUME 4.0f
 typedef struct
 {
     entity_t *entity;
@@ -48,7 +59,7 @@ static int c_degenerate_hulls = 0;
 static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
                                    int *indexes, int numIndexes,
                                    const char *debugName,
-                                   qboolean fillHoles);
+                                   modelCategory_t category);
 
 const char *CategoryString(modelCategory_t cat)
 {
@@ -738,6 +749,41 @@ bspbrush_t *BrushesFromHulls(colHull_t **hulls, int numHulls, shaderInfo_t *si)
 
 /*
 ====================
+MeasureMRMesh
+
+Reports valid triangle count and total surface area of an MRMesh. The area
+drives the density-based decimation skip.
+====================
+*/
+static void MeasureMRMesh(MRMesh *mesh, int *outTris, double *outArea)
+{
+    const MRVector3f *pts = mrMeshPoints(mesh);
+    MRTriangulation *tri = mrMeshTopologyGetTriangulation(mrMeshTopology(mesh));
+    int tris = 0;
+    double area = 0.0;
+
+    for (size_t i = 0; i < tri->size; i++)
+    {
+        if (tri->data[i][0].id < 0)
+            continue;
+        const MRVector3f *a = &pts[tri->data[i][0].id];
+        const MRVector3f *b = &pts[tri->data[i][1].id];
+        const MRVector3f *c = &pts[tri->data[i][2].id];
+        double e1x = (double)b->x - a->x, e1y = (double)b->y - a->y, e1z = (double)b->z - a->z;
+        double e2x = (double)c->x - a->x, e2y = (double)c->y - a->y, e2z = (double)c->z - a->z;
+        double cx = e1y * e2z - e1z * e2y;
+        double cy = e1z * e2x - e1x * e2z;
+        double cz = e1x * e2y - e1y * e2x;
+        area += 0.5 * sqrt(cx * cx + cy * cy + cz * cz);
+        tris++;
+    }
+
+    *outTris = tris;
+    *outArea = area;
+}
+
+/*
+====================
 HealAndDecimateMesh
 
 Takes raw vertex/triangle data from a draw surface,
@@ -750,9 +796,11 @@ Returns the MRMesh (caller must free with mrMeshFree).
 static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
                                    int *indexes, int numIndexes,
                                    const char *debugName,
-                                   qboolean fillHoles)
+                                   modelCategory_t category)
 {
     int i;
+    qboolean surfaceCollision = (category == MC_EXTRUDE || category == MC_TERRAIN);
+    qboolean fillHoles = !surfaceCollision;
 
     /* --- Step 1: Build MRMesh from triangles --- */
     MRVector3f *mrVerts = malloc(numVerts * sizeof(MRVector3f));
@@ -841,16 +889,47 @@ static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
 
     /* --- Step 6: Decimate --- */
     {
+        int rawTris;
+        double rawArea;
+        MeasureMRMesh(mesh, &rawTris, &rawArea);
+        double densityArea = (rawArea > 1.0) ? ((double)rawTris / rawArea) * (DENSITY_UNIT_SIZE * DENSITY_UNIT_SIZE) : 0.0;
+        int maxTris = surfaceCollision ? COLLISION_DECIMATE_SKIP_MAX_TRIS_SURFACE
+                                       : COLLISION_DECIMATE_SKIP_MAX_TRIS_VOLUME;
+
+        /* Keep already-cheap geometry intact. Density alone is not enough: a
+           huge model with many large triangles would also have low density,
+           so the absolute triangle budget caps what we are willing to skip. */
+        if (densityArea > 0.0 && densityArea <= COLLISION_DECIMATE_SKIP_DENSITY && rawTris <= maxTris)
+        {
+            _printf("  decimation skipped for sparse collision (%s): %i tris, surface density %.1f\n",
+                    debugName, rawTris, densityArea);
+            return mesh;
+        }
+
         MRDecimateSettings settings = mrDecimateSettingsNew();
         settings.strategy = MRDecimateStrategyMinimizeError;
-        settings.maxError = 4.0f; /* max distance deviation in world units */
+        settings.maxError = surfaceCollision ? COLLISION_DECIMATE_MAX_ERROR_SURFACE
+                                             : COLLISION_DECIMATE_MAX_ERROR_VOLUME;
         settings.maxTriangleAspectRatio = 20.0f;
         settings.tinyEdgeLength = 0.01f;
         settings.stabilizer = 0.001f;
-        settings.optimizeVertexPos = true;
+        settings.optimizeVertexPos = !surfaceCollision;
         settings.packMesh = true;
 
-        mrDecimateMesh(mesh, &settings);
+        /* Open surfaces (extrude/terrain) must keep their silhouette: do not
+           move or remove boundary vertices. */
+        if (surfaceCollision)
+            settings.touchBdVerts = false;
+
+        MRDecimateResult res = mrDecimateMesh(mesh, &settings);
+
+        int postTris;
+        double postArea;
+        MeasureMRMesh(mesh, &postTris, &postArea);
+
+        _printf("  decimated collision (%s): %i -> %i tris (deleted %i verts / %i faces, error %.2f)\n",
+                debugName, rawTris, postTris, res.vertsDeleted, res.facesDeleted,
+                res.errorIntroduced);
     }
 
     return mesh;
@@ -962,12 +1041,12 @@ void CreateCollisionTris(modelInstance_t *inst)
         colMesh->shaderInfo = raw->shaderInfo;
 
         /* --- MeshLib path --- */
-        /* Only volume-oriented categories treat boundary loops as defects. */
-        qboolean fillHoles = (inst->category != MC_EXTRUDE &&
-                              inst->category != MC_TERRAIN);
+        char debugLabel[MAX_QPATH + 64];
+        snprintf(debugLabel, sizeof(debugLabel), "%s [%s]", inst->modelName,
+                 CategoryString(inst->category));
         MRMesh *healed = HealAndDecimateMesh(meshVerts, raw->numVerts,
                                              meshIndexes, raw->numTris * 3,
-                                             inst->modelName, fillHoles);
+                                             debugLabel, inst->category);
         if (healed)
         {
             const MRVector3f *pts = mrMeshPoints(healed);

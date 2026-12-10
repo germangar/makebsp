@@ -5,6 +5,7 @@
   "lightmapSize": 2048,
   "ambientTestRadius": 320.00, /* Radius at which a light probe tests for being occluded */
   "ambientGatherRadius": 800.00, /* Distance at which a lightmap pixel gathers light from probes */
+  "lightgridMaoMaxLuma": 80.00, /* Absolute luma ceiling on the MAO grid contribution (0 = uncapped) */
   "lightgridSmoothAmbient": 320.00, /* Radius in world units for smoothing the ambient component of the light grid */
   "lightgridSmoothAmbientPasses": 4,
   "lightgridSmoothDirect": 128.00, /* Radius in world units for smoothing the direct component of the light grid */
