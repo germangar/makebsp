@@ -234,11 +234,28 @@ static bspbrush_t *ExtrudePolygonToBrush(clipPoly_t *poly, float *verts,
 
     /* Get the polygon vertex positions */
     vec3_t *pts = malloc(N * sizeof(vec3_t));
+    vec3_t polyMins, polyMaxs;
     for (int i = 0; i < N; i++)
     {
         pts[i][0] = verts[poly->verts[i] * 3 + 0];
         pts[i][1] = verts[poly->verts[i] * 3 + 1];
         pts[i][2] = verts[poly->verts[i] * 3 + 2];
+
+        if (i == 0)
+        {
+            VectorCopy(pts[i], polyMins);
+            VectorCopy(pts[i], polyMaxs);
+        }
+        else
+        {
+            for (int a = 0; a < 3; a++)
+            {
+                if (pts[i][a] < polyMins[a])
+                    polyMins[a] = pts[i][a];
+                if (pts[i][a] > polyMaxs[a])
+                    polyMaxs[a] = pts[i][a];
+            }
+        }
     }
 
     /* Extrusion direction: snapped axis (terrain mode) or the face normal */
@@ -359,6 +376,32 @@ static bspbrush_t *ExtrudePolygonToBrush(clipPoly_t *poly, float *verts,
         qprintf("    WARNING: ExtrudePolygon failed (BoundBrush, %d verts)\n", N);
         FreeBrush(b);
         return NULL;
+    }
+
+    /* Mitering can spike far past the polygon at sharp/degenerate vertices
+       (e.g. back-to-back sliver triangles) or when a neighbor extrudes to
+       the opposite side of the surface. If the prism exceeds the polygon's
+       bounds by more than a few extrusion depths, rebuild it with plain
+       per-face side planes: a short seam gap is preferable to a collision
+       brush reaching far outside the model. */
+    if (neighborNormals != NULL)
+    {
+        float maxExcursion = extrudeDist * 4.0f;
+        qboolean exceedsBounds = qfalse;
+
+        for (int a = 0; a < 3 && !exceedsBounds; a++)
+        {
+            if (b->mins[a] < polyMins[a] - maxExcursion ||
+                b->maxs[a] > polyMaxs[a] + maxExcursion)
+                exceedsBounds = qtrue;
+        }
+
+        if (exceedsBounds)
+        {
+            FreeBrush(b);
+            return ExtrudePolygonToBrush(poly, verts, extrudeDist, si, NULL,
+                                         axis, perpThreshold);
+        }
     }
 
     b = AddBevelsToBrush(b);
