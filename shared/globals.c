@@ -73,7 +73,7 @@ game_t gameTemplates[MAX_GAMES] = {
         qtrue,      // enforceSampleSize
         qtrue,      // forceUVGen
         HDR_8BIT,   // hdr
-		3.0f,       // hdr8BitScale
+		2.5f,       // hdr8BitScale
 		qtrue,      // lightmapsRGB
 		qfalse,     // lightgridsRGB
 		256.0f,     // lightgridSmoothAmbient
