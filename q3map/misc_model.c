@@ -890,7 +890,7 @@ static void ResolveMiscModelSurfaceProperties(mapDrawSurface_t *ds, entity_t *en
 {
     strncpy(ds->decalgroup, ValueForKey(entity, "decalgroup"), sizeof(ds->decalgroup) - 1);
 
-    ResolveSurfaceExtraProperties(ds, entity->epairs);
+    ResolveSurfaceExtraProperties(ds, entity->epairs, entity == &entities[0]);
 
     // Resolve sample size hierarchy
     // NOTE: samplesize clamping here intentionally differs from surface.c. 

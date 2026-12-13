@@ -375,7 +375,7 @@ void PatchMapDrawSurfs(entity_t *e)
 
 
 
-        ResolveSurfaceExtraProperties(ds, scan->epairs);
+        ResolveSurfaceExtraProperties(ds, scan->epairs, scan->entitynum == 0);
     }
 
     qprintf("%5i patches\n", patchCount);

@@ -1879,7 +1879,7 @@ static void EmitDecalMeshAsMiscModel(decalMesh_t *m, decalProjector_t *dp, mapDr
                                 ? dp->si->lightmapSampleSize 
                                 : (float)game->defaultSampleSize;
         
-        ResolveSurfaceExtraProperties(newDs, e->epairs);
+        ResolveSurfaceExtraProperties(newDs, e->epairs, dp->decalEntityNum == 0);
     }
     
     newDs->numVerts = m->numVerts;

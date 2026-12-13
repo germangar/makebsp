@@ -118,7 +118,8 @@ DrawSurfaceForSide
 ResolveSurfaceExtraProperties
 =================
 */
-void ResolveSurfaceExtraProperties(mapDrawSurface_t *ds, epair_t *epairs)
+void ResolveSurfaceExtraProperties(mapDrawSurface_t *ds, epair_t *epairs,
+                                   qboolean fromWorldspawn)
 {
     // Resolve smoothing radius
     float globalSmooth = game->defaultSmoothRadius;
@@ -226,15 +227,22 @@ void ResolveSurfaceExtraProperties(mapDrawSurface_t *ds, epair_t *epairs)
     if (upscaleStr[0])
         ds->upscale = atoi(upscaleStr);
 
-    // Resolve supersample
-    const char *ssStr = ValueForEpair(epairs, "supersample");
-    if (ssStr[0])
+    // Resolve supersample. A worldspawn key is a global default, not a
+    // per-surface override: leave ds->superSampleRadius at -1 so makelight
+    // applies it through game->superSampleRadius with lower priority than
+    // explicit light-entity settings. Only keys placed on a non-worldspawn
+    // owner (func_*, misc_model, decal, ...) become per-surface overrides.
+    if (!fromWorldspawn)
     {
-        float ssVal = atof(ssStr);
-        if (ssVal < 0.0f)
-            ds->superSampleRadius = 0.0f;
-        else
-            ds->superSampleRadius = ssVal;
+        const char *ssStr = ValueForEpair(epairs, "supersample");
+        if (ssStr[0])
+        {
+            float ssVal = atof(ssStr);
+            if (ssVal < 0.0f)
+                ds->superSampleRadius = 0.0f;
+            else
+                ds->superSampleRadius = ssVal;
+        }
     }
 
     // Resolve enforceSampleSize override
@@ -352,7 +360,7 @@ mapDrawSurface_t *DrawSurfaceForSide(bspbrush_t *b, side_t *s, winding_t *w)
     ds->lightmapScale = 1.0f;
 
     // Resolve sidecar properties from parent entity
-    ResolveSurfaceExtraProperties(ds, b->epairs);
+    ResolveSurfaceExtraProperties(ds, b->epairs, b->entitynum == 0);
 
     ds->numVerts = w->numpoints;
     ds->verts = malloc(ds->numVerts * sizeof(*ds->verts));
