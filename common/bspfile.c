@@ -1317,9 +1317,13 @@ void UnparseEntities(void)
             continue; // ent got removed
         }
 
-        // Strip compiler-only entities that have no brushes/model
+        // Strip compiler-only entities that have no brushes/model.
+        // func_trisoup is freed in ProcessMapEntities (its geometry keys live
+        // on the surfaces), but keep this guard as a safety net for any path
+        // that still leaves the slot populated.
         const char *classname = ValueForKey(&entities[i], "classname");
         if (!strcmp(classname, "func_group") || !strcmp(classname, "func_light") ||
+            !strcmp(classname, "func_trisoup") ||
             !strcmp(classname, "_decal") || !strcmp(classname, "misc_decal") ||
             !strcmp(classname, "misc_text_decal") ||
             (!game->keepLights && !strcmp(classname, "light")))

@@ -1869,6 +1869,10 @@ static void EmitDecalMeshAsMiscModel(decalMesh_t *m, decalProjector_t *dp, mapDr
     // Resolve samplesize override
     {
         entity_t *e = &entities[dp->decalEntityNum];
+        // Borrowed reference: decal entities keep their epairs for the whole
+        // compile (they are only stripped at BSP output), so this is safe for
+        // every later surface stage.
+        newDs->epairs = e->epairs;
         const char *ssizeStr = ValueForKey(e, "samplesize");
         if (!ssizeStr[0]) ssizeStr = ValueForKey(e, "lightmapsamplesize");
         

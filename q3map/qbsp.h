@@ -140,6 +140,12 @@ typedef struct drawsurf_s
     bspbrush_t *mapBrush; // not valid for patches
     side_t *side;         // not valid for patches
 
+    // Borrowed (read-only) reference to the owning geometry's epair copy:
+    // b->epairs for brush surfaces, parseMesh_t->epairs for patches. Kept so
+    // per-surface stages never depend on the source entity staying alive.
+    // Not owned; freed with the brush/patch.
+    epair_t *epairs;
+
     struct drawsurf_s *nextOnShader; // when sorting by shader for lightmaps
 
     int fogNum; // set by FogDrawSurfs
@@ -384,6 +390,7 @@ int FindFloatPlane(vec3_t normal, vec_t dist);
 int PlaneTypeForNormal(vec3_t normal);
 bspbrush_t *FinishBrush(void);
 mapDrawSurface_t *AllocDrawSurf(void);
+void InheritSurfaceProperties(mapDrawSurface_t *dst, const mapDrawSurface_t *src);
 float SnapToNearestPowerOfTwo(float value);
 mapDrawSurface_t *DrawSurfaceForSide(bspbrush_t *b, side_t *s, winding_t *w);
 void MoveBrushesToWorld(entity_t *mapent);
@@ -648,7 +655,8 @@ void InsertCollinearVertices(entity_t *e, float minDot, float maxDot, int target
 qboolean VectorsNearEqual(const vec3_t a, const vec3_t b, float epsilon);
 
 // func_trisoup.c
-void ProcessFuncTrisoup(entity_t *e);
+void ProcessFuncTrisoup(int entNum);
+qboolean IsTrisoupEntityNum(int entNum);
 void PrintFuncTrisoupSummary(void);
 void PromoteAllPatchesToTrisoups(const int *ftEntities, int ftEntCount,
                                  const int *nsEntities, int nsEntCount);
@@ -658,6 +666,12 @@ extern float    patchtrisSubdivide;
 // map.c - nosolid func_group / func_light entity index snapshot (see map.c)
 extern int nonsolidGroupEntities[MAX_MAP_ENTITIES];
 extern int numNonsolidGroupEntities;
+
+// func_trisoup entity index snapshot (see map.c). Taken before the epairs
+// are freed in ProcessMapEntities so the cook can still group surfaces by
+// the originating entity number without keeping the entity alive.
+extern int trisoupEntities[MAX_MAP_ENTITIES];
+extern int numTrisoupEntities;
 
 // map2model.c (model export compile modes: -map2obj / -map2ase)
 typedef enum

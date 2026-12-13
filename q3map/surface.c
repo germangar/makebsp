@@ -101,8 +101,58 @@ mapDrawSurface_t *AllocDrawSurf(void)
     ds->overrideVertexAlpha = 0;
     ds->vertexAlpha = 1.0f;
     ds->entityNum = -1;
+    ds->epairs = NULL;
 
     return ds;
+}
+
+/*
+=================
+InheritSurfaceProperties
+
+Copy every resolved per-surface property (lighting sidecar fields baked at
+creation, grouping strings, originating entity number, and the borrowed
+epair reference) from src to dst. Used when a surface is derived from
+another (the patch -> triangle-soup cook) so no key-derived property is
+lost in the conversion. Geometry, type flags, and allocation state are NOT
+copied; the caller sets those for the new surface.
+=================
+*/
+void InheritSurfaceProperties(mapDrawSurface_t *dst, const mapDrawSurface_t *src)
+{
+    dst->epairs = src->epairs;
+    dst->entityNum = src->entityNum;
+    dst->samplesize = src->samplesize;
+    dst->lightmapScale = src->lightmapScale;
+    dst->smoothingRadius = src->smoothingRadius;
+    dst->superSampleRadius = src->superSampleRadius;
+    dst->upscale = src->upscale;
+    dst->enforceSampleSize = src->enforceSampleSize;
+    dst->castShadows = src->castShadows;
+    dst->gridAmbientScale = src->gridAmbientScale;
+    dst->gridDirectScale = src->gridDirectScale;
+    dst->gridMaxAmbient = src->gridMaxAmbient;
+    dst->gridMaxDirect = src->gridMaxDirect;
+    dst->lightValue = src->lightValue;
+    VectorCopy(src->lightColor, dst->lightColor);
+    dst->backsplashFraction = src->backsplashFraction;
+    dst->lightSubdivide = src->lightSubdivide;
+    dst->noDeluxeInfluence = src->noDeluxeInfluence;
+    dst->noDeluxeInfluenceBacksplash = src->noDeluxeInfluenceBacksplash;
+    dst->overrideVertexColor = src->overrideVertexColor;
+    VectorCopy(src->vertexColor, dst->vertexColor);
+    dst->overrideVertexAlpha = src->overrideVertexAlpha;
+    dst->vertexAlpha = src->vertexAlpha;
+    dst->cutoff = src->cutoff;
+    dst->fadeout = src->fadeout;
+    dst->hasAttenuationOverride = src->hasAttenuationOverride;
+    dst->attenuationModel = src->attenuationModel;
+    dst->bevelConvexWidth = src->bevelConvexWidth;
+    dst->bevelConcaveWidth = src->bevelConcaveWidth;
+    dst->xatlasPrescribedW = src->xatlasPrescribedW;
+    dst->xatlasPrescribedH = src->xatlasPrescribedH;
+    snprintf(dst->decalgroup, sizeof(dst->decalgroup), "%s", src->decalgroup);
+    snprintf(dst->smoothgroup, sizeof(dst->smoothgroup), "%s", src->smoothgroup);
 }
 
 /*
@@ -305,6 +355,7 @@ mapDrawSurface_t *DrawSurfaceForSide(bspbrush_t *b, side_t *s, winding_t *w)
     ds->shaderInfo = si;
     ds->mapBrush = b;
     ds->side = s;
+    ds->epairs = b->epairs;
     ds->fogNum = -1;
 
     memset(ds->decalgroup, 0, sizeof(ds->decalgroup));
@@ -1972,6 +2023,7 @@ void CreateFlareSurface(mapDrawSurface_t *faceDs)
         ds->shaderInfo = ShaderInfoForShader("flareshader");
     }
     ds->flareSurface = qtrue;
+    ds->epairs = faceDs->epairs;
     VectorCopy(faceDs->lightmapVecs[2], ds->lightmapVecs[2]);
 
     // find midpoint

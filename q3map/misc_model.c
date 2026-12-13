@@ -888,6 +888,10 @@ Reads entity keys and applies them to the generated draw surface.
 */
 static void ResolveMiscModelSurfaceProperties(mapDrawSurface_t *ds, entity_t *entity, modelInstance_t *inst)
 {
+    // Borrowed reference: misc_model entities are never discarded during the
+    // compile, so this stays valid for every later surface stage. It makes
+    // the chunk surfaces carry the same epairs the resolved fields came from.
+    ds->epairs = entity->epairs;
     strncpy(ds->decalgroup, ValueForKey(entity, "decalgroup"), sizeof(ds->decalgroup) - 1);
 
     ResolveSurfaceExtraProperties(ds, entity->epairs, entity == &entities[0]);

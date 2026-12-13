@@ -62,6 +62,13 @@ int c_structural;
 int nonsolidGroupEntities[MAX_MAP_ENTITIES];
 int numNonsolidGroupEntities;
 
+// func_trisoup entity indices: snapshotted in ProcessMapEntities before the
+// entity epairs are freed. Surface stages read their keys from the per-surface
+// epair copies (b->epairs / parseMesh_t->epairs), so the entity itself is
+// discarded immediately like func_group / func_light.
+int trisoupEntities[MAX_MAP_ENTITIES];
+int numTrisoupEntities;
+
 // brushes are parsed into a temporary array of sides,
 // which will have the bevels added and duplicates
 // removed before the final brush is allocated
@@ -1432,12 +1439,11 @@ qboolean ParseMapEntity(void)
 
     // func_trisoup / func_group / func_light "nosolid"/"nonsolid"/
     // "collisiontype none": stamp brushes as render-only (no collision, no
-    // tree role). func_trisoup patch collision twins are suppressed
-    // separately in the cook (PromotePatchesToTrisoups reads the live
-    // entity key), func_group and func_light patch twins via the entity
-    // index snapshot in ProcessMapEntities (func_group entities die in
-    // Phase 2 and func_light surface entities free their epairs, so the
-    // snapshot is the uniform path for both).
+    // tree role). All three entities are discarded in ProcessMapEntities and
+    // their indices snapshotted into nonsolidGroupEntities; the patch colli-
+    // sion twins use that snapshot in the cooks, keyed by ds->entityNum.
+    // Per-surface keys are read from the geometry epair copies, never from
+    // the (already freed) entity.
     // Structural = solid by definition, so nosolid forces detail.
     {
         const char *stampClass = ValueForKey(mapent, "classname");
@@ -1513,10 +1519,23 @@ void ProcessMapEntities(void)
             continue;
         }
 
-        // 2c. func_trisoup: brushes move to worldspawn (preserve epairs for key lookup later).
+        // 2c. func_trisoup: brushes/patches move to worldspawn. Snapshot the
+        //     entity index and nosolid flag, then discard the entity exactly
+        //     like func_group. The cook reads keys from the per-surface epair
+        //     copies, so nothing needs the entity to survive.
         if (!strcmp("func_trisoup", classname))
         {
+            if (EntityNonsolid(mapent))
+            {
+                if (numNonsolidGroupEntities < MAX_MAP_ENTITIES)
+                    nonsolidGroupEntities[numNonsolidGroupEntities++] = i;
+            }
+            if (numTrisoupEntities < MAX_MAP_ENTITIES)
+                trisoupEntities[numTrisoupEntities++] = i;
+
             MoveBrushesToWorld(mapent);
+            FreeEpairs(mapent->epairs);
+            mapent->epairs = NULL;
             continue;
         }
 

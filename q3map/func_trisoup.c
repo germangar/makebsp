@@ -193,7 +193,6 @@ static qboolean CookPatchIntoTrisoup(mapDrawSurface_t *ds, float subdivide,
     // 4. Allocate new Trisoup drawsurf
     mapDrawSurface_t *newDs = AllocDrawSurf();
 
-    newDs->entityNum    = ds->entityNum;
     newDs->shaderInfo   = si;
     newDs->miscModel    = qtrue;
     newDs->patch        = qfalse;
@@ -205,34 +204,11 @@ static qboolean CookPatchIntoTrisoup(mapDrawSurface_t *ds, float subdivide,
     newDs->fogNum        = -1;
     newDs->lightmapNum   = -1;
 
-    // Inherit lighting sidecar metadata
-    newDs->samplesize        = ds->samplesize;
-    newDs->lightmapScale     = ds->lightmapScale;
-    newDs->smoothingRadius   = ds->smoothingRadius;
-    newDs->superSampleRadius = ds->superSampleRadius;
-    newDs->upscale           = ds->upscale;
-    newDs->castShadows       = ds->castShadows;
-    newDs->gridAmbientScale  = ds->gridAmbientScale;
-    newDs->gridDirectScale   = ds->gridDirectScale;
-    newDs->gridMaxAmbient    = ds->gridMaxAmbient;
-    newDs->gridMaxDirect     = ds->gridMaxDirect;
-    newDs->lightValue        = ds->lightValue;
-    VectorCopy(ds->lightColor, newDs->lightColor);
-    newDs->backsplashFraction = ds->backsplashFraction;
-    newDs->lightSubdivide    = ds->lightSubdivide;
-    newDs->noDeluxeInfluence = ds->noDeluxeInfluence;
-    newDs->noDeluxeInfluenceBacksplash = ds->noDeluxeInfluenceBacksplash;
-    newDs->overrideVertexColor = ds->overrideVertexColor;
-    VectorCopy(ds->vertexColor, newDs->vertexColor);
-    newDs->overrideVertexAlpha = ds->overrideVertexAlpha;
-    newDs->vertexAlpha       = ds->vertexAlpha;
-    newDs->isHalo            = ds->isHalo;
-    newDs->cutoff            = ds->cutoff;
-    newDs->fadeout           = ds->fadeout;
-    newDs->hasAttenuationOverride = ds->hasAttenuationOverride;
-    newDs->attenuationModel  = ds->attenuationModel;
-    snprintf(newDs->decalgroup, sizeof(newDs->decalgroup), "%s", ds->decalgroup);
-    snprintf(newDs->smoothgroup, sizeof(newDs->smoothgroup), "%s", ds->smoothgroup);
+    // Inherit lighting sidecar metadata. This used to be a hand-copied field
+    // list that missed enforceSampleSize/bevel widths; the shared helper is
+    // the single complete list.
+    InheritSurfaceProperties(newDs, ds);
+    newDs->isHalo = ds->isHalo;
 
     // 5. Copy tessellated vertex data
     newDs->numVerts = numVerts;
@@ -338,24 +314,77 @@ static qboolean CookPatchIntoTrisoup(mapDrawSurface_t *ds, float subdivide,
 
 /*
 ==================
-PromotePatchesToTrisoups
+EntityIndexNonsolid
+
+Membership test against the nosolid entity indices snapshotted in
+ProcessMapEntities. The entities themselves are freed there, so this is the
+uniform way to recover the flag from a surface that still carries the
+originating entityNum.
 ==================
 */
-static void PromotePatchesToTrisoups(entity_t *e)
+static qboolean EntityIndexNonsolid(int entNum)
 {
-    int entNum = e - entities;
-    int cooked = 0, skipped = 0;
+    int i;
 
-    // Read 'subdivide' key with fallback aliases, then worldspawn, then game profile
-    float subdivide = FloatForKey(e, "subdivide");
-    if (subdivide <= 0.0f) subdivide = FloatForKey(e, "subdivisions");
+    if (entNum < 0)
+        return qfalse;
+    for (i = 0; i < numNonsolidGroupEntities; i++)
+    {
+        if (nonsolidGroupEntities[i] == entNum)
+            return qtrue;
+    }
+    return qfalse;
+}
+
+/*
+==================
+IsTrisoupEntityNum
+
+True when entNum is one of the func_trisoup entities snapshotted in
+ProcessMapEntities. The entity slot itself is empty by then, so the classname
+can no longer be used to identify it.
+==================
+*/
+qboolean IsTrisoupEntityNum(int entNum)
+{
+    int i;
+
+    for (i = 0; i < numTrisoupEntities; i++)
+    {
+        if (trisoupEntities[i] == entNum)
+            return qtrue;
+    }
+    return qfalse;
+}
+
+/*
+==================
+ResolveTrisoupSubdivide
+
+Resolve the patch tessellation tolerance from the surface's own epair copy,
+then worldspawn, then the game profile.
+==================
+*/
+static float ResolveTrisoupSubdivide(const epair_t *epairs)
+{
+    float subdivide = FloatForEpair((epair_t *)epairs, "subdivide");
+    if (subdivide <= 0.0f) subdivide = FloatForEpair((epair_t *)epairs, "subdivisions");
     if (subdivide <= 0.0f) subdivide = FloatForKey(&entities[0], "trisoup_subdivide");
     if (subdivide <= 0.0f) subdivide = FloatForKey(&entities[0], "trisoup_subdivisions");
     if (subdivide <= 0.0f) subdivide = game->defaultTrisoupSubdivisions;
     if (subdivide <= 0.0f) subdivide = 6.0f; // Failsafe
+    return subdivide;
+}
 
-    if (verbose)
-        _printf("  func_trisoup: patch cooking (error tolerance %f wu)\n", subdivide);
+/*
+==================
+PromotePatchesToTrisoups
+==================
+*/
+static void PromotePatchesToTrisoups(int entNum)
+{
+    int cooked = 0, skipped = 0;
+    int printed = 0;
 
     gTrisoupEntities++;
 
@@ -370,11 +399,25 @@ static void PromotePatchesToTrisoups(entity_t *e)
         if (!ds->patch || ds->numVerts <= 0) continue;
         if (ds->entityNum != entNum) continue;
 
-        if (CookPatchIntoTrisoup(ds, subdivide, EntityNonsolid(e)))
+        // Keys come from the patch's own epair copy, not the (freed) entity.
+        float subdivide = ResolveTrisoupSubdivide(ds->epairs);
+
+        // One line per entity, as before (value comes from the first patch).
+        if (verbose && !printed)
+        {
+            _printf("  func_trisoup: patch cooking (error tolerance %f wu)\n", subdivide);
+            printed = 1;
+        }
+
+        if (CookPatchIntoTrisoup(ds, subdivide, EntityIndexNonsolid(entNum)))
             cooked++;
         else
             skipped++;
     }
+
+    if (verbose && !printed)
+        _printf("  func_trisoup: patch cooking (error tolerance %f wu)\n",
+                ResolveTrisoupSubdivide(NULL));
 
     gTrisoupCooked += cooked;
     gTrisoupSkipped += skipped;
@@ -388,10 +431,9 @@ static void PromotePatchesToTrisoups(entity_t *e)
 PromoteBrushesToAtomicTrisoups
 ==================
 */
-static void PromoteBrushesToAtomicTrisoups(entity_t *e)
+static void PromoteBrushesToAtomicTrisoups(int entNum)
 {
     int i;
-    int entNum = e - entities;
     for (i = 0; i < numMapDrawSurfs; i++)
     {
         mapDrawSurface_t *ds = &mapDrawSurfs[i];
@@ -421,13 +463,9 @@ static void PromoteBrushesToAtomicTrisoups(entity_t *e)
 SmoothTrisoupNormalsByShadeAngle
 ==================
 */
-static void SmoothTrisoupNormalsByShadeAngle(entity_t *e)
+static void SmoothTrisoupNormalsByShadeAngle(int entNum)
 {
-    int entNum = e - entities;
-    float shadeAngle = FloatForKey(e, "shadeangle");
-    if (shadeAngle <= 0.0f) shadeAngle = 46.0f; 
-    float thresholdDot = cos(shadeAngle * Q_PI / 180.0f);
- 
+    float shadeAngleFallback = 46.0f;
     vec3_t *faceNormals = calloc(numMapDrawSurfs, sizeof(vec3_t));
     for (int i = 0; i < numMapDrawSurfs; i++) {
         mapDrawSurface_t *ds = &mapDrawSurfs[i];
@@ -442,6 +480,11 @@ static void SmoothTrisoupNormalsByShadeAngle(entity_t *e)
         qboolean isBrushFace  = (dsA->mapBrush && dsA->mapBrush->entitynum == entNum && IsEdgeSharingCandidate(dsA));
         qboolean isPatchTri   = (dsA->patchDerived && dsA->entityNum == entNum);
         if (!isBrushFace && !isPatchTri) continue;
+
+        // Keys come from the surface's epair copy, not the (freed) entity.
+        float shadeAngle = FloatForEpair(dsA->epairs, "shadeangle");
+        if (shadeAngle <= 0.0f) shadeAngle = shadeAngleFallback;
+        float thresholdDot = cos(shadeAngle * Q_PI / 180.0f);
  
         for (int v = 0; v < dsA->numVerts; v++)
         {
@@ -537,23 +580,22 @@ static void SmoothTrisoupNormalsByShadeAngle(entity_t *e)
 ProcessFuncTrisoup
 ==================
 */
-void ProcessFuncTrisoup(entity_t *e)
+void ProcessFuncTrisoup(int entNum)
 {
-    int entNum = e - entities;
     if (verbose)
         _printf("----- ProcessFuncTrisoup -----\n");
 
     // 1. Tessellate Bezier patches into trisoups FIRST
-    PromotePatchesToTrisoups(e);
+    PromotePatchesToTrisoups(entNum);
 
     // 2. Sew up collinear vertices across all angles (-1.0 to 1.0) along original brush edges
     InsertCollinearVertices(&entities[0], -1.0f, 1.0f, entNum);
 
     // 3. Smooth normals using Transitive Closure sets
-    SmoothTrisoupNormalsByShadeAngle(e);
+    SmoothTrisoupNormalsByShadeAngle(entNum);
 
     // 4. Promote standard brush faces to atomic trisoups (triangulate N-gon to CCW fan)
-    PromoteBrushesToAtomicTrisoups(e);
+    PromoteBrushesToAtomicTrisoups(entNum);
 }
 
 /*
@@ -578,7 +620,7 @@ PromoteAllPatchesToTrisoups
 Global -patchtris pass: cooks every remaining world patch into
 triangle soup. Patches owned by explicitly wrapped func_trisoup
 entities are skipped (their indices were snapshotted in
-ProcessWorldModel before the entity epairs were freed, so their
+ProcessMapEntities before the entity epairs were freed, so their
 per-entity settings keep winning). Patches originating from nosolid
 func_group entities (indices snapshotted in ProcessMapEntities,
 before those entities die) cook without the invisible collision twin.

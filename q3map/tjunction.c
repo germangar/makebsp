@@ -1447,6 +1447,7 @@ void BevelSurfaceEdges(entity_t *e)
                             strip->shaderInfo = dsA->shaderInfo;
                             strip->mapBrush = dsA->mapBrush;
                             strip->side = dsA->side;
+                            strip->epairs = dsA->epairs;
                             strip->planeNum = dsA->planeNum;
                             strip->samplesize = dsA->samplesize;
                             strip->lightmapScale = dsA->lightmapScale;

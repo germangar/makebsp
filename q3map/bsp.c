@@ -166,41 +166,24 @@ void ProcessWorldModel(void)
         ClipSidesIntoTree(e, tree);
     }
 
-    // Process all func_trisoup entities as part of the world model!
-    // If -patchtris is active, snapshot the func_trisoup entity indices
-    // first: the loop below frees their epairs, and the global cook must
-    // skip their patches so per-entity settings keep winning.
-    int ftEntities[MAX_MAP_ENTITIES];
-    int ftEntCount = 0;
-    if (patchtris)
+    // Process all func_trisoup entities as part of the world model. The
+    // entities were discarded in ProcessMapEntities (like func_group /
+    // func_light) and only their indices were snapshotted; the cook reads
+    // every key from the per-surface epair copies.
+    for (int i = 0; i < numTrisoupEntities; i++)
     {
-        for (int i = 1; i < num_entities; i++)
-        {
-            entity_t *te = &entities[i];
-            if (te->epairs && !strcmp(ValueForKey(te, "classname"), "func_trisoup"))
-                ftEntities[ftEntCount++] = i;
-        }
-    }
-    for (int i = 1; i < num_entities; i++)
-    {
-        entity_t *trisent = &entities[i];
-        if (trisent->epairs && !strcmp(ValueForKey(trisent, "classname"), "func_trisoup"))
-        {
-            ProcessFuncTrisoup(trisent);
-            FreeEpairs(trisent->epairs);
-            trisent->epairs = NULL;
-        }
+        ProcessFuncTrisoup(trisoupEntities[i]);
     }
     PrintFuncTrisoupSummary();
 
     // Global -patchtris cook: every remaining world patch becomes trisoup.
-    // nonsolidGroupEntities carries the nosolid func_group / func_light
-    // indices (snapshotted in ProcessMapEntities) so their patches cook
-    // without collision twins.
+    // The func_trisoup and nosolid entity indices were snapshotted in
+    // ProcessMapEntities so their patches keep their per-entity settings and
+    // cook without collision twins.
     if (patchtris)
     {
         _printf("----- PromoteAllPatchesToTrisoups -----\n");
-        PromoteAllPatchesToTrisoups(ftEntities, ftEntCount,
+        PromoteAllPatchesToTrisoups(trisoupEntities, numTrisoupEntities,
                                     nonsolidGroupEntities, numNonsolidGroupEntities);
     }
 
@@ -478,7 +461,7 @@ void ProcessModels(void)
         qprintf("############### model %i ###############\n", nummodels);
         if (entity_num == 0)
             ProcessWorldModel();
-        else if (strcmp(ValueForKey(entity, "classname"), "func_trisoup"))
+        else if (!IsTrisoupEntityNum(entity_num))
             ProcessSubModel();
 
         if (!verboseentities)
