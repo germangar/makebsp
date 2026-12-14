@@ -18,7 +18,7 @@
   "sampleSize": 4,
   "defaultGridSize": [64.00, 64.00, 64.00],
   "hdr": "rgb8", /* [ off, rgb8, rgb16, rgb32 ] More than 8 bit requires a bsp version change */
-  "hdr8BitScale": 2.00,
+  "hdr8BitScale": 1.00,
   "lightmapsRGB": true,
   "lightgridsRGB": false,
   "lightgridAmbientScale": 1.00, /* Default per-light multiplier on the grid ambient contribution (worldspawn grid_ambientscale overrides) */
@@ -50,10 +50,10 @@
   "smoothPasses": 4, /* passes of blurring lightmaps */
   "smoothRadius": 0.35, /* fractional values accepted. Minimum 0.1 */
   "exposurefilter": "filmic", /* [ off, softknee, reinhard, filmic ] */
-  "saturation": 1.00, /* Multiplier (1.0 = normal, 0.0 = grayscale) */
+  "saturation": 1.25, /* Multiplier (1.0 = normal, 0.0 = grayscale) */
   "saturationRamp": "off", /* [ off, filmic, power, midtone ] */
   "bevelEdges": true,
-  "bevelConvexWidth": 1.25,
+  "bevelConvexWidth": 1.5,
   "bevelConcaveWidth": 0.00,
   "decalExtrusion": 0.00,
   "enforceSampleSize": true,

@@ -65,7 +65,7 @@ game_t gameTemplates[MAX_GAMES] = {
 		4,          // defaultSampleSize
 		{ 64, 64, 64 }, // defaultGridSize
 		qtrue,      // bevelEdges
-		1.25f,      // bevelConvexWidth
+		1.5f,      // bevelConvexWidth
 		0.0f,       // bevelConcaveWidth
 		0.0f,       // decalExtrusion
 		6.0f,       // defaultTrisoupSubdivisions
@@ -97,12 +97,12 @@ game_t gameTemplates[MAX_GAMES] = {
         512.0f,     // ambientTestRadius
         256.0f,     // ambientGatherRadius
         1.0f,       // ambientGridScale: relative multiplier on the macro-ambient (MAO) contribution to the light grid (1.0 = calibrated default)
-        80.0f,      // lightgridMaoMaxLuma: absolute luma ceiling on the MAO grid contribution (0 = uncapped)
+        90.0f,      // lightgridMaoMaxLuma: absolute luma ceiling on the MAO grid contribution (0 = uncapped)
 		SHADING_MODEL_LAMBERT, // shading
 		SHADING_MODEL_LAMBERT, // sunShading
 		ATTENUATION_INVERSE_SQUARE, // attenuationModel
         TONEMAP_REINHARD, // exposureFilter
-        1.25f,      // saturation
+        1.5f,      // saturation
         SATRAMP_HALF_POWER, // saturationRamp
         0.1f,       // minLightAdd (absolute energy floor)
         1.0f,       // cutoffAnchor (auto cutoff budget for a reference light 300)

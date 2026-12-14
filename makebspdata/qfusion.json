@@ -26,7 +26,7 @@
   "sampleSize": 4,
   "defaultGridSize": [64.00, 64.00, 64.00],
   "hdr": "rgb8", /* [ off, rgb8, rgb16, rgb32 ] More than 8 bit requires a bsp version change */
-  "hdr8BitScale": 3.00,
+  "hdr8BitScale": 2.50,
   "lightmapsRGB": true,
   "lightgridsRGB": false,
   "lightgridSmoothAmbient": 256.00, /* Radius in world units for smoothing the ambient component of the light grid */
@@ -50,7 +50,7 @@
   "ambientTestRadius": 512.00, /* Radius at which a light probe tests for being occluded */
   "ambientGatherRadius": 256.00, /* Distance at which a lightmap pixel gathers light from probes */
   "ambientGridScale": 1.00, /* Scale the macro ambient occlusion added to the lightgrid */
-  "lightgridMaoMaxLuma": 72.00, /* Absolute luma ceiling on the MAO grid contribution (0 = uncapped) */
+  "lightgridMaoMaxLuma": 90.00, /* Absolute luma ceiling on the MAO grid contribution (0 = uncapped) */
   "shading": "lambert",  /* [ lambert, halflambert, quadratic, doublequadratic, unreal ] */
   "sunShading": "lambert",  /* [ lambert, halflambert, quadratic, doublequadratic, unreal ] */
   "attenuation": "standard",  /* [ standard, soft, linear ] */
@@ -65,10 +65,10 @@
   "smoothPasses": 4, /* passes of blurring lightmaps */
   "smoothRadius": 0.35, /* fractional values accepted. Minimum 0.1 */
   "exposurefilter": "reinhard", /* [ off, softknee, reinhard, filmic ] */
-  "saturation": 1.25, /* Multiplier (1.0 = normal, 0.0 = grayscale) */
+  "saturation": 1.50, /* Multiplier (1.0 = normal, 0.0 = grayscale) */
   "saturationRamp": "halfpower", /* [ off, filmic, power, midtone ] */
   "bevelEdges": true,
-  "bevelConvexWidth": 1.25,
+  "bevelConvexWidth": 1.50,
   "bevelConcaveWidth": 0.00,
   "decalExtrusion": 0.00,
   "defaultTrisoupSubdivisions": 6.00,
