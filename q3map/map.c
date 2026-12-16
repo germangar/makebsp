@@ -1384,7 +1384,10 @@ qboolean ParseMapEntity(void)
             }
             else if (!strcmp(token, "terrainDef"))
             {
-                ParseTerrain();
+                if (prefabParseActive)
+                    PrefabSkipTerrainDef();
+                else
+                    ParseTerrain();
             }
             else if (!strcmp(token, "brushDef"))
             {
@@ -1682,6 +1685,10 @@ void LoadMapFile(char *filename)
     {
     }
     _printf("--- LoadMapFile: %i entities loaded ---\n", num_entities);
+
+    // Expand misc_prefab references into ordinary map entities/geometry
+    // before any normal processing (decal, trim, light, trisoup, grouping).
+    ExpandPrefabs(filename);
 
     if (g_bBrushPrimit == BPRIMIT_OLDBRUSHES)
     {

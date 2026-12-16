@@ -1323,7 +1323,7 @@ void UnparseEntities(void)
         // that still leaves the slot populated.
         const char *classname = ValueForKey(&entities[i], "classname");
         if (!strcmp(classname, "func_group") || !strcmp(classname, "func_light") ||
-            !strcmp(classname, "func_trisoup") ||
+            !strcmp(classname, "func_trisoup") || !strcmp(classname, "misc_prefab") ||
             !strcmp(classname, "_decal") || !strcmp(classname, "misc_decal") ||
             !strcmp(classname, "misc_text_decal") ||
             (!game->keepLights && !strcmp(classname, "light")))

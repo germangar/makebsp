@@ -20,12 +20,14 @@ Makebsp is a high-performance idTech 3 BSP compiler modernization based on the o
     - [11. Customizable Game Profiles (JSON)](#11-customizable-game-profiles-json)
     - [12. Automatic Light Halos](#12-automatic-light-halos)
     - [13. Expanded Decal & Text Projection Pipeline](#13-expanded-decal--text-projection-pipeline)
+    - [14. Prefab Import (misc_prefab)](#14-prefab-import-misc_prefab)
 - [🛠 Recommended Workflow](#-recommended-workflow)
 - [⚙️ Game Profiles (makebspdata)](#-game-profiles-makebspdata)
 - [🎨 Shader Modifications](#-shader-modifications)
 - [📦 Entity Keys Reference](#-entity-keys-reference)
     - [worldspawn](#entity-worldspawn)
     - [misc_model](#entity-misc_model)
+    - [misc_prefab](#entity-misc_prefab)
     - [func_trim](#entity-func_trim)
     - [func_group](#entity-func_group)
     - [func_trisoup](#entity-func_trisoup)
@@ -153,6 +155,14 @@ Decal authoring and surface projections have been extensively overhauled and mod
 - **Geometry-Free Decals (`misc_decal`):** A pure point entity that projects a 2D quad decal directly onto world geometry, patches, and `misc_model` meshes without requiring in-map brush or patch construction in the editor. Supports custom dimensions, scale, distance/depth, rotation, targeting, and `decalgroup` filtering.
 - **Dynamic Text Decals (`misc_text_decal`):** Generate lightmapped text decals directly from strings using TrueType font atlas descriptors. Supports configurable font size/height, tracking (character spacing), horizontal alignment (`left`, `center`, `right`), vertical alignment (`baseline`, `top`, `center`, `bottom`), custom tinting, and opacity.
 - **Curvature-Adaptive Extrusion & Decimation:** Projected decal meshes automatically apply curvature-biased normal extrusion and MeshLib polygon decimation to eliminate Z-fighting artifacts on curved surfaces while keeping geometry clean and efficient.
+
+### 14. Prefab Import (misc_prefab)
+Prefab `.map` files can be placed directly in the host map and are expanded into ordinary map content at compile time, before the normal `_decal`, `func_trim`, `func_light`, `func_trisoup`/`func_group`, and decal-processing stages run. There is no separate prefab format in the compiled BSP: the imported brushes, patches, models, lights, and decals compile exactly as if they had been authored in the host map.
+- **Full Instance Transform:** `origin`, `angles` (or yaw-only `angle`), and uniform `modelscale` are applied to brush planes, patch control points and texture matrices, `misc_model` instances, light and decal orientation keys, and scale-dependent surface/light keys.
+- **Instance Isolation:** Target names are namespaced per instance, so repeated placements never collide with the host map or with each other. Prefab `worldspawn` keys are discarded — the host worldspawn stays authoritative — and its loose geometry is imported through an internal `func_group`.
+- **Prefab-Level Modifiers:** The `nosolid` and `forcedetail` keys on the placing entity apply render-only collision and/or detail behavior to the whole instance (see the `misc_prefab` entity reference below).
+- **Supported Content:** `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, and `info_notnull`. Brush Primitives format is required; legacy-format prefabs, missing or malformed files, nested prefabs, terrain, and any other entity class are skipped with a warning instead of aborting the compile.
+- **Pruning:** All-caulk brushes and fog brushes inside prefabs are dropped on import (patches are kept), so editor scaffolding does not leak into the host map.
 
 ---
 
@@ -358,6 +368,27 @@ List of additions and modifications made to shader parsing and features compared
 - **angles**: The rotation of the model (Pitch Yaw Roll).
 - **modelscale**: A uniform scaling factor applied to all axes (defaults to 1.0).
 - **modelscale_vec**: A non-uniform scaling vector (X Y Z). If set to 0 0 0, it falls back to modelscale.
+
+### Entity: misc_prefab
+
+Places another `.map` file (a prefab) into the host map. The prefab is expanded into normal map content during compilation and the `misc_prefab` entity itself never reaches the output BSP. Imported entities keep their own keys and behave exactly like authored host entities (for example, a prefab `func_trisoup`'s `shadeangle` is preserved), with length-based keys rescaled by the instance scale where applicable.
+
+**Placement keys**
+- **prefab**: Path to the prefab `.map` source (required). Resolved through the normal VFS search paths, then relative to the host map's directory.
+- **origin**: Placement origin (X Y Z). Default `0 0 0`.
+- **angles**: Full rotation (Pitch Yaw Roll) applied to the whole instance. If omitted, the yaw-only **angle** key is used instead. Default `0 0 0`.
+- **modelscale**: Uniform positive scale applied to the whole instance. Default `1`. Non-uniform `modelscale_vec` is not supported and is ignored with a warning.
+
+**Instance modifier keys**
+- **nosolid**: Forces collision off for the entire instance. On prefab `func_group`, `func_trisoup`, and `func_light` entities (including the prefab's loose worldspawn geometry, which is imported as a `func_group`) this sets `collisiontype none` and stamps their brushes render-only/detail, suppressing patch collision twins as well; on `misc_model` it overrides the model keys with `collisiontype none`. Overrides any per-entity collision settings inside the prefab.
+- **forcedetail**: Applies the detail flag (`CONTENTS_DETAIL`, clearing `CONTENTS_STRUCTURAL`) to **every brush in the prefab**, regardless of which entity owns it. The brushes stay solid and rendered, but they no longer split the structural BSP tree or seal areas for VIS. Patches are unaffected (detail is a brush property).
+
+**Import rules**
+- **Format**: Prefabs must be in Brush Primitives format. Legacy-format prefabs are skipped with a warning (re-save the prefab in the editor's Brush Primitives mode). A missing, malformed, or unparsable prefab is skipped with a warning and never aborts the host compile.
+- **Supported entities**: `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, `info_notnull`, plus the prefab's loose worldspawn brushes and patches. Everything else — lights, movers, items, player spawns, portals, `func_terrain`/`terrainDef`, nested `misc_prefab`, and unknown classes — is skipped with a warning.
+- **Worldspawn isolation**: All prefab worldspawn keys are discarded; host worldspawn settings always win. Loose prefab worldspawn geometry compiles through an internal `func_group` and ends up as ordinary world geometry.
+- **Namespacing**: Internal `targetname`/`target` and group names (`modelgroup`, `decalgroup`, `smoothgroup`) are rewritten per instance so repeated placements stay independent. References to entities outside the prefab are dropped with a warning (`killtarget` and `target2`, `target3`, ... are always removed), and a prefab `func_trim` must target an entity inside the same prefab or it is skipped.
+- **Pruning**: All-caulk brushes and any brush with a fog face are dropped on import; patches are always kept.
 
 ### Entity: func_trim
 

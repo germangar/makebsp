@@ -385,6 +385,12 @@ qboolean EntityNonsolid(const entity_t *e);
 extern bspbrush_t *buildBrush;
 
 void LoadMapFile(char *filename);
+qboolean ParseMapEntity(void);
+
+// prefab.c - misc_prefab expansion
+void ExpandPrefabs(const char *mapFilename);
+extern qboolean prefabParseActive;
+void PrefabSkipTerrainDef(void);
 int MapPlaneFromPoints(vec3_t p0, vec3_t p1, vec3_t p2);
 int FindFloatPlane(vec3_t normal, vec_t dist);
 int PlaneTypeForNormal(vec3_t normal);
