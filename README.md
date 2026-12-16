@@ -157,12 +157,10 @@ Decal authoring and surface projections have been extensively overhauled and mod
 - **Curvature-Adaptive Extrusion & Decimation:** Projected decal meshes automatically apply curvature-biased normal extrusion and MeshLib polygon decimation to eliminate Z-fighting artifacts on curved surfaces while keeping geometry clean and efficient.
 
 ### 14. Prefab Import (misc_prefab)
-Prefab `.map` files can be placed directly in the host map and are expanded into ordinary map content at compile time, before the normal `_decal`, `func_trim`, `func_light`, `func_trisoup`/`func_group`, and decal-processing stages run. There is no separate prefab format in the compiled BSP: the imported brushes, patches, models, lights, and decals compile exactly as if they had been authored in the host map.
-- **Full Instance Transform:** `origin`, `angles` (or yaw-only `angle`), and uniform `modelscale` are applied to brush planes, patch control points and texture matrices, `misc_model` instances, light and decal orientation keys, and scale-dependent surface/light keys.
-- **Instance Isolation:** Target names are namespaced per instance, so repeated placements never collide with the host map or with each other. Prefab `worldspawn` keys are discarded — the host worldspawn stays authoritative — and its loose geometry is imported through an internal `func_group`.
-- **Prefab-Level Modifiers:** The `nosolid` and `forcedetail` keys on the placing entity apply render-only collision and/or detail behavior to the whole instance (see the `misc_prefab` entity reference below).
-- **Supported Content:** `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, and `info_notnull`. Brush Primitives format is required; legacy-format prefabs, missing or malformed files, nested prefabs, terrain, and any other entity class are skipped with a warning instead of aborting the compile.
-- **Pruning:** All-caulk brushes and fog brushes inside prefabs are dropped on import (patches are kept), so editor scaffolding does not leak into the host map.
+Prefab `.map` files can be placed directly in the host map and are expanded into ordinary map content at compile time, before the normal `_decal`, `func_trim`, `func_light`, `func_trisoup`/`func_group`. There is no separate prefab format in the compiled BSP: the imported brushes, patches, models, lights, and decals compile exactly as if they had been authored in the host map.
+- **Instance Isolation:** Target names are namespaced per instance, so repeated placements never collide with the host map or with each other..
+- **Prefab-Level Modifiers:** The `nosolid` and `forcedetail` keys apply non solid and/or detail behavior to the whole instance.
+- **Supported Content:** `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, and `info_notnull`.
 
 ---
 
@@ -380,15 +378,15 @@ Places another `.map` file (a prefab) into the host map. The prefab is expanded 
 - **modelscale**: Uniform positive scale applied to the whole instance. Default `1`. Non-uniform `modelscale_vec` is not supported and is ignored with a warning.
 
 **Instance modifier keys**
-- **nosolid**: Forces collision off for the entire instance. On prefab `func_group`, `func_trisoup`, and `func_light` entities (including the prefab's loose worldspawn geometry, which is imported as a `func_group`) this sets `collisiontype none` and stamps their brushes render-only/detail, suppressing patch collision twins as well; on `misc_model` it overrides the model keys with `collisiontype none`. Overrides any per-entity collision settings inside the prefab.
-- **forcedetail**: Applies the detail flag (`CONTENTS_DETAIL`, clearing `CONTENTS_STRUCTURAL`) to **every brush in the prefab**, regardless of which entity owns it. The brushes stay solid and rendered, but they no longer split the structural BSP tree or seal areas for VIS. Patches are unaffected (detail is a brush property).
+- **nosolid**: Forces collision off for the entire instance, brushes, patches, misc_models... everything. Overrides any per-entity collision settings inside the prefab.
+- **forcedetail**: Applies the detail flag (`CONTENTS_DETAIL`, clearing `CONTENTS_STRUCTURAL`) to **every brush in the prefab**, regardless of which entity owns it in the source map file.
 
 **Import rules**
 - **Format**: Prefabs must be in Brush Primitives format. Legacy-format prefabs are skipped with a warning (re-save the prefab in the editor's Brush Primitives mode). A missing, malformed, or unparsable prefab is skipped with a warning and never aborts the host compile.
 - **Supported entities**: `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, `info_notnull`, plus the prefab's loose worldspawn brushes and patches. Everything else — lights, movers, items, player spawns, portals, `func_terrain`/`terrainDef`, nested `misc_prefab`, and unknown classes — is skipped with a warning.
-- **Worldspawn isolation**: All prefab worldspawn keys are discarded; host worldspawn settings always win. Loose prefab worldspawn geometry compiles through an internal `func_group` and ends up as ordinary world geometry.
-- **Namespacing**: Internal `targetname`/`target` and group names (`modelgroup`, `decalgroup`, `smoothgroup`) are rewritten per instance so repeated placements stay independent. References to entities outside the prefab are dropped with a warning (`killtarget` and `target2`, `target3`, ... are always removed), and a prefab `func_trim` must target an entity inside the same prefab or it is skipped.
-- **Pruning**: All-caulk brushes and any brush with a fog face are dropped on import; patches are always kept.
+- **Worldspawn isolation**: All prefab worldspawn keys are discarded; host worldspawn settings always win.
+- **Namespacing**: Internal `targetname`/`target` and group names (`modelgroup`, `decalgroup`, `smoothgroup`) are rewritten per instance so repeated placements stay independent.
+- **Pruning**: All-caulk brushes and any brush with a fog face are dropped on import; patches and mis_models are always kept.
 
 ### Entity: func_trim
 
