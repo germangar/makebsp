@@ -209,28 +209,59 @@ static void ParseWorldspawnKeys(int argc, char **argv)
         else game->saturationRamp = SATRAMP_OFF;
     }
 
+    // Explicit soft biases (worldspawn keys, guarded by their CLI switches
+    // so the CLI keeps priority). Parsed before the shading model branch so
+    // the model-default reset can skip them.
+    val = ValueForKey(ent, "shading_softbias");
+    if (val[0] && !HasArg("-shading_softbias", argc, argv)) {
+        game->shadingSoftBias = (float)atof(val);
+        if (game->shadingSoftBias < 0.0f) game->shadingSoftBias = 0.0f;
+        if (game->shadingSoftBias > 1.0f) game->shadingSoftBias = 1.0f;
+    }
+
+    val = ValueForKey(ent, "sunshading_softbias");
+    if (val[0] && !HasArg("-sunshading_softbias", argc, argv)) {
+        game->sunSoftBias = (float)atof(val);
+        if (game->sunSoftBias < 0.0f) game->sunSoftBias = 0.0f;
+        if (game->sunSoftBias > 1.0f) game->sunSoftBias = 1.0f;
+    }
+
     val = ValueForKey(ent, "shading");
     if (val[0] && !HasArg("-shading", argc, argv)) {
+        qboolean hadShadingSoftBias = (ValueForKey(ent, "shading_softbias")[0] != 0 ||
+                                       HasArg("-shading_softbias", argc, argv));
+        qboolean hadSunSoftBias = (ValueForKey(ent, "sunshading_softbias")[0] != 0 ||
+                                   HasArg("-sunshading_softbias", argc, argv));
         if (!Q_stricmp(val, "halflambert")) {
             game->shadingModel = SHADING_MODEL_HALFLAMBERT;
-            shadingModelSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
-            sunSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
+            if (!hadShadingSoftBias)
+                game->shadingSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
+            if (!hadSunSoftBias)
+                game->sunSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
         } else if (!Q_stricmp(val, "lambert")) {
             game->shadingModel = SHADING_MODEL_LAMBERT;
-            shadingModelSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
-            sunSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
+            if (!hadShadingSoftBias)
+                game->shadingSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
+            if (!hadSunSoftBias)
+                game->sunSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
         } else if (!Q_stricmp(val, "quadratic")) {
             game->shadingModel = SHADING_MODEL_QUADRATIC;
-            shadingModelSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
-            sunSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
+            if (!hadShadingSoftBias)
+                game->shadingSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
+            if (!hadSunSoftBias)
+                game->sunSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
         } else if (!Q_stricmp(val, "doublequadratic")) {
             game->shadingModel = SHADING_MODEL_DOUBLEQUADRATIC;
-            shadingModelSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
-            sunSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
+            if (!hadShadingSoftBias)
+                game->shadingSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
+            if (!hadSunSoftBias)
+                game->sunSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
         } else if (!Q_stricmp(val, "unreal")) {
             game->shadingModel = SHADING_MODEL_UNREAL;
-            shadingModelSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
-            sunSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
+            if (!hadShadingSoftBias)
+                game->shadingSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
+            if (!hadSunSoftBias)
+                game->sunSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
         } else {
             Error("Unknown shading mode: %s", val);
         }
@@ -656,26 +687,38 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "-shading")) {
             if (i + 1 >= argc || argv[i + 1][0] == '-') Error("-shading requires a type (lambert, halflambert, etc.)");
             char *arg = argv[++i];
+            qboolean hadShadingSoftBias = HasArg("-shading_softbias", argc, argv);
+            qboolean hadSunSoftBias = HasArg("-sunshading_softbias", argc, argv);
             if (!Q_stricmp(arg, "halflambert")) {
                 game->shadingModel = SHADING_MODEL_HALFLAMBERT;
-                shadingModelSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
-                sunSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
+                if (!hadShadingSoftBias)
+                    game->shadingSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
+                if (!hadSunSoftBias)
+                    game->sunSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
             } else if (!Q_stricmp(arg, "lambert")) {
                 game->shadingModel = SHADING_MODEL_LAMBERT;
-                shadingModelSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
-                sunSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
+                if (!hadShadingSoftBias)
+                    game->shadingSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
+                if (!hadSunSoftBias)
+                    game->sunSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
             } else if (!Q_stricmp(arg, "quadratic")) {
                 game->shadingModel = SHADING_MODEL_QUADRATIC;
-                shadingModelSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
-                sunSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
+                if (!hadShadingSoftBias)
+                    game->shadingSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
+                if (!hadSunSoftBias)
+                    game->sunSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
             } else if (!Q_stricmp(arg, "doublequadratic")) {
                 game->shadingModel = SHADING_MODEL_DOUBLEQUADRATIC;
-                shadingModelSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
-                sunSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
+                if (!hadShadingSoftBias)
+                    game->shadingSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
+                if (!hadSunSoftBias)
+                    game->sunSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
             } else if (!Q_stricmp(arg, "unreal")) {
                 game->shadingModel = SHADING_MODEL_UNREAL;
-                shadingModelSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
-                sunSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
+                if (!hadShadingSoftBias)
+                    game->shadingSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
+                if (!hadSunSoftBias)
+                    game->sunSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
             } else {
                 Error("Unknown shading mode: %s", arg);
             }
@@ -697,15 +740,15 @@ int main(int argc, char **argv) {
             }
         } else if (!strcmp(argv[i], "-shading_softbias")) {
             if (i + 1 >= argc || argv[i + 1][0] == '-') Error("-shading_softbias requires a numeric value");
-            shadingModelSoftBias = (float)atof(argv[i + 1]);
-            if (shadingModelSoftBias < 0.0f) shadingModelSoftBias = 0.0f;
-            if (shadingModelSoftBias > 1.0f) shadingModelSoftBias = 1.0f;
+            game->shadingSoftBias = (float)atof(argv[i + 1]);
+            if (game->shadingSoftBias < 0.0f) game->shadingSoftBias = 0.0f;
+            if (game->shadingSoftBias > 1.0f) game->shadingSoftBias = 1.0f;
             i++;
         } else if (!strcmp(argv[i], "-sunshading_softbias")) {
             if (i + 1 >= argc || argv[i + 1][0] == '-') Error("-sunshading_softbias requires a numeric value");
-            sunSoftBias = (float)atof(argv[i + 1]);
-            if (sunSoftBias < 0.0f) sunSoftBias = 0.0f;
-            if (sunSoftBias > 1.0f) sunSoftBias = 1.0f;
+            game->sunSoftBias = (float)atof(argv[i + 1]);
+            if (game->sunSoftBias < 0.0f) game->sunSoftBias = 0.0f;
+            if (game->sunSoftBias > 1.0f) game->sunSoftBias = 1.0f;
             i++;
         } else if (!strcmp(argv[i], "-sunshading")) {
             if (i + 1 >= argc || argv[i + 1][0] == '-') Error("-sunshading requires a type (lambert, halflambert, etc.)");

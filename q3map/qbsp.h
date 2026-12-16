@@ -44,6 +44,7 @@ extern qboolean g_fast;
 #define MAX_PATCH_SIZE 32
 
 #define CLIP_EPSILON 0.1
+#define MIN_BRUSH_VOLUME 1.0
 #define PLANENUM_LEAF -1
 
 #define HINT_PRIORITY 1000

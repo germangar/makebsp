@@ -12,8 +12,6 @@ char source[1024];
 char name[1024];
 
 int numGames = 2;
-float shadingModelSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
-float sunSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
 float lightgridAmbientBias = 1.0f;
 float lightgridDirectBias = 1.0f;
 float lightgridSmoothAmbient = 0.0f;
@@ -100,6 +98,8 @@ game_t gameTemplates[MAX_GAMES] = {
         90.0f,      // lightgridMaoMaxLuma: absolute luma ceiling on the MAO grid contribution (0 = uncapped)
 		SHADING_MODEL_LAMBERT, // shading
 		SHADING_MODEL_LAMBERT, // sunShading
+		SHADING_MODEL_LAMBERT_SOFTBIAS, // shadingSoftBias
+		SHADING_MODEL_LAMBERT_SOFTBIAS, // sunSoftBias
 		ATTENUATION_INVERSE_SQUARE, // attenuationModel
         TONEMAP_REINHARD, // exposureFilter
         1.5f,      // saturation
@@ -187,6 +187,8 @@ game_t gameTemplates[MAX_GAMES] = {
         72.0f,      // lightgridMaoMaxLuma: absolute luma ceiling on the MAO grid contribution (0 = uncapped)
 		SHADING_MODEL_LAMBERT, // shading
 		SHADING_MODEL_LAMBERT, // sunShading
+		SHADING_MODEL_LAMBERT_SOFTBIAS, // shadingSoftBias
+		SHADING_MODEL_LAMBERT_SOFTBIAS, // sunSoftBias
 		ATTENUATION_INVERSE_SQUARE, // attenuationModel
         TONEMAP_LINEAR, // exposureFilter
         1.0f,       // saturation

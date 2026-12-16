@@ -141,7 +141,7 @@ Post-process lightmap filtering has been rebuilt for maximum quality and seamles
 ### 11. Customizable Game Profiles (JSON)
 Externalized game-specific configurations into customizable JSON profiles.
 - **Engine Adaptability:** Mappers can easily define new profiles for different game engines, specifying unique BSP versions, lump counts, and hard limits (max verts/indexes).
-- **Global Defaults:** Every lighting parameter—including default lightmap sizes, shading models, and attenuation curves—can be tuned per game profile to ensure consistent results across different projects.
+- **Global Defaults:** Every lighting parameter—including default lightmap sizes, shading models and their soft biases (`shadingSoftBias` / `sunSoftBias`), and attenuation curves—can be tuned per game profile to ensure consistent results across different projects.
 
 ### 12. Automatic Light Halos
 Spotlights and directed light sources can now automatically generate volumetric "halos" (billboards) to simulate atmospheric scattering.
@@ -159,7 +159,7 @@ Decal authoring and surface projections have been extensively overhauled and mod
 ### 14. Prefab Import (misc_prefab)
 Prefab `.map` files can be placed directly in the host map and are expanded into ordinary map content at compile time, before the normal `_decal`, `func_trim`, `func_light`, `func_trisoup`/`func_group`. There is no separate prefab format in the compiled BSP: the imported brushes, patches, models, lights, and decals compile exactly as if they had been authored in the host map.
 - **Instance Isolation:** Target names are namespaced per instance, so repeated placements never collide with the host map or with each other..
-- **Prefab-Level Modifiers:** The `nosolid` and `forcedetail` keys apply non solid and/or detail behavior to the whole instance.
+- **Prefab-Level Modifiers:** The `nosolid` and `forcedetail` keys apply non solid and/or detail behavior to the whole instance, and the `vertexcolor` key tints every vertexcolor-capable entity inside the prefab.
 - **Supported Content:** `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, and `info_notnull`.
 
 ---
@@ -284,6 +284,8 @@ List of additions and modifications made to shader parsing and features compared
 - **color**: Sets the global ambient color. Default 1 1 1.
 - **ambient_sky**: The RGB color vector for the sky ambient light. Used for surfaces facing upwards, overriding the global color.
 - **shading**: Global light shading mode. Valid modes are: halflambert, lambert, quadratic, doublequadratic, unreal. Default lambert.
+- **shading_softbias**: Soft bias for the shading model's terminator wrap (`0.0` to `1.0`). Higher values wrap light around back-facing geometry (softer terminator). Defaults to the shading model's built-in default (`0.15` lambert/quadratic/doublequadratic/unreal, `0.25` halflambert). Explicitly set values are preserved when the shading model is overridden by CLI or game profile.
+- **sunshading_softbias**: Soft bias specifically for the sun's terminator wrap (`0.0` to `1.0`). Defaults to the shading model's built-in default like `shading_softbias`, but can be tuned independently.
 - **attenuation**: Global default distance falloff model for lights. Valid modes are: standard, soft, linear, unreal, smoothstep.
 - **exposurefilter**: Global tonemapping exposure filter. Valid modes are: softknee, reinhard, filmic, linear (or off). Default reinhard.
 - **saturation**: Global lightmap saturation multiplier (1.0 = normal, 1.5 = +50%, 0.0 = greyscale).
@@ -380,6 +382,7 @@ Places another `.map` file (a prefab) into the host map. The prefab is expanded 
 **Instance modifier keys**
 - **nosolid**: Forces collision off for the entire instance, brushes, patches, misc_models... everything. Overrides any per-entity collision settings inside the prefab.
 - **forcedetail**: Applies the detail flag (`CONTENTS_DETAIL`, clearing `CONTENTS_STRUCTURAL`) to **every brush in the prefab**, regardless of which entity owns it in the source map file.
+- **vertexcolor**: Applies the given color (same formats as the per-entity keys: float `R G B`, integer `0..255`, or `#RRGGBB`) to every entity inside the prefab that can carry a `vertexcolor` key (`func_group`, `func_trisoup`, `func_light`, `misc_model`, `_decal`, `misc_decal`, `misc_text_decal`, including the prefab's loose worldspawn geometry), overriding any per-entity `vertexcolor` inside the prefab. Entities that cannot carry vertex colors are untouched.
 
 **Import rules**
 - **Format**: Prefabs must be in Brush Primitives format. Legacy-format prefabs are skipped with a warning (re-save the prefab in the editor's Brush Primitives mode). A missing, malformed, or unparsable prefab is skipped with a warning and never aborts the host compile.
@@ -667,6 +670,7 @@ These switches change the primary mode of the executable.
 - `-shading <type>`: Set the shading model (lambert, halflambert, quadratic, doublequadratic, unreal).
 - `-shading_softbias <F>`: Override the default soft bias (0.0 to 1.0) for the shading model.
 - `-sunshading <type>`: Override the shading model specifically for the sun.
+- `-sunshading_softbias <F>`: Override the soft bias (0.0 to 1.0) specifically for the sun's terminator wrap.
 - `-attenuation <type>`: Set the distance falloff model (standard, soft, linear, unreal, smoothstep).
 
 **Deluxe Mapping (Directional Lightmaps)**

@@ -53,6 +53,8 @@
   "lightgridMaoMaxLuma": 90.00, /* Absolute luma ceiling on the MAO grid contribution (0 = uncapped) */
   "shading": "lambert",  /* [ lambert, halflambert, quadratic, doublequadratic, unreal ] */
   "sunShading": "lambert",  /* [ lambert, halflambert, quadratic, doublequadratic, unreal ] */
+  "shadingSoftBias": 0.15, /* Soft bias for the shading model terminator wrap (0.0 to 1.0) */
+  "sunSoftBias": 0.15, /* Soft bias specifically for the sun terminator wrap (0.0 to 1.0) */
   "attenuation": "standard",  /* [ standard, soft, linear ] */
   "cutoff": 1.000000, /* Auto-scaled cutoff anchor: discard budget for a reference light 300 */
   "fadeout": 0.050000, /* Percentage of the light's outer radius to fade linearly until reaching cutoff */

@@ -10,4 +10,6 @@ set "FILE2=makelight.exe"
 echo Copying to %DESTDIR%...
 copy /Y "%FILE1:/=\%" "%DESTDIR%"
 copy /Y "%FILE2:/=\%" "%DESTDIR%"
+echo Copying makebspdata to %DESTDIR%\makebspdata...
+xcopy /E /Y /I "%~dp0makebspdata" "%DESTDIR%\makebspdata"
 pause

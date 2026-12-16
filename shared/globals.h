@@ -161,6 +161,8 @@ typedef struct {
     float       lightgridMaoMaxLuma;
 	shadingModel_t   shadingModel;
 	shadingModel_t   sunShadingModel;
+	float       shadingSoftBias;
+	float       sunSoftBias;
 	attenuationModel_t attenuationModel;
     tonemap_t   exposureFilter;
     float       saturation;
@@ -198,8 +200,6 @@ typedef struct {
 	qboolean	pakdirSupport;
 } game_t;
 
-extern float shadingModelSoftBias;
-extern float sunSoftBias;
 extern float lightgridAmbientBias;
 extern float lightgridDirectBias;
 extern float lightgridSmoothAmbient;

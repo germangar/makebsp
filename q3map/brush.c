@@ -1015,7 +1015,7 @@ void SplitBrush(bspbrush_t *brush, int planenum, bspbrush_t **front,
         for (i = 0; i < 2; i++)
         {
             v1 = BrushVolume(b[i]);
-            if (v1 < 1.0)
+            if (v1 < MIN_BRUSH_VOLUME)
             {
                 FreeBrush(b[i]);
                 b[i] = NULL;

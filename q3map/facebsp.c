@@ -320,9 +320,34 @@ bspface_t	*MakeStructuralBspFaceList( bspbrush_t *list ) {
 
 	flist = NULL;
 	for ( b = list ; b ; b = b->next ) {
+		int faceSides;
+
 		if ( b->detail ) {
 			continue;
 		}
+
+		// A closed convex brush needs at least 4 usable faces, and
+		// SplitBrush() discards fragments below MIN_BRUSH_VOLUME. A
+		// structural brush that violates either cannot survive BSP
+		// splitting correctly: feeding its partial/degenerate face set
+		// into FaceBSP()/FilterBrushIntoTree_r() corrupts the tree
+		// (missing surfaces, bogus antiportal effects). Downgrade such a
+		// brush to detail: it keeps any remaining collision/render
+		// contributions but no longer authors structural BSP splits.
+		faceSides = 0;
+		for ( i = 0 ; i < b->numsides ; i++ ) {
+			w = b->sides[i].winding;
+			if ( w && w->numpoints >= 3 ) {
+				faceSides++;
+			}
+		}
+		if ( faceSides < 4 || BrushVolume(b) < MIN_BRUSH_VOLUME ) {
+			_printf("WARNING: entity %i, brush %i: malformed structural brush (%i usable sides, volume %.3f); treating as detail\n",
+				b->entitynum, b->brushnum, faceSides, BrushVolume(b));
+			b->detail = qtrue;
+			continue;
+		}
+
 		for ( i = 0 ; i < b->numsides ; i++ ) {
 			s = &b->sides[i];
 			if (s->surfaceFlags & SURF_SKIP) {

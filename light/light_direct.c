@@ -249,7 +249,7 @@ float CalculateSpecificFalloff(float dot, shadingModel_t falloff, float bias)
 
 float CalculateShadingModel(float dot)
 {
-    return CalculateSpecificFalloff(dot, game->shadingModel, shadingModelSoftBias);
+    return CalculateSpecificFalloff(dot, game->shadingModel, game->shadingSoftBias);
 }
 
 /*
@@ -847,7 +847,7 @@ static qboolean TicketPrepare_SunPlane(const vec3_t origin, const vec3_t normal,
         }
     }
 
-    angle = CalculateSpecificFalloff(DotProduct(normal, sunDirection), game->sunShadingModel, sunSoftBias);
+    angle = CalculateSpecificFalloff(DotProduct(normal, sunDirection), game->sunShadingModel, game->sunSoftBias);
     if (angle <= 0)
     {
         return qfalse; // facing away
@@ -2724,13 +2724,13 @@ void TraceLights(int num)
     localLights = Q_Alloc(numLights * sizeof(light_t *));
     numLocalLights = 0;
 
-    if (shadingModelSoftBias > 0.0f && shadingModelSoftBias < 1.0f)
+    if (game->shadingSoftBias > 0.0f && game->shadingSoftBias < 1.0f)
     {
-        wrapThreshold = -shadingModelSoftBias / (1.0f - shadingModelSoftBias);
+        wrapThreshold = -game->shadingSoftBias / (1.0f - game->shadingSoftBias);
         if (wrapThreshold < -1.0f)
             wrapThreshold = -1.0f;
     }
-    else if (shadingModelSoftBias >= 1.0f)
+    else if (game->shadingSoftBias >= 1.0f)
     {
         wrapThreshold = -1.0f;
     }

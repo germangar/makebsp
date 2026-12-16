@@ -1171,15 +1171,25 @@ static qboolean PrefabClassAcceptsNoSolid(const char *cn)
             !strcmp(cn, "func_light") || !strcmp(cn, "misc_model"));
 }
 
-// Apply misc_prefab nosolid / forcedetail modifiers to the kept prefab entities
-// in [start, end). Called after filtering, namespacing and transforms; skipped
-// entities have already been zeroed.
+static qboolean PrefabClassAcceptsVertexColor(const char *cn)
+{
+    return (!strcmp(cn, "func_group") || !strcmp(cn, "func_trisoup") ||
+            !strcmp(cn, "func_light") || !strcmp(cn, "misc_model") ||
+            !strcmp(cn, "_decal") || !strcmp(cn, "misc_decal") ||
+            !strcmp(cn, "misc_text_decal"));
+}
+
+// Apply misc_prefab nosolid / forcedetail / vertexcolor modifiers to the kept
+// prefab entities in [start, end). Called after filtering, namespacing and
+// transforms; skipped entities have already been zeroed.
 static void PrefabApplyInstanceFlags(int start, int end, qboolean noSolid,
-                                     qboolean forceDetail)
+                                     qboolean forceDetail,
+                                     const char *vertexColor)
 {
     int i;
+    qboolean hasVertexColor = vertexColor && vertexColor[0];
 
-    if (!noSolid && !forceDetail)
+    if (!noSolid && !forceDetail && !hasVertexColor)
         return;
 
     for (i = start; i < end; i++)
@@ -1216,6 +1226,17 @@ static void PrefabApplyInstanceFlags(int start, int end, qboolean noSolid,
                 b->detail = qtrue;
                 b->contents = (b->contents & ~CONTENTS_STRUCTURAL) | CONTENTS_DETAIL;
             }
+        }
+
+        if (hasVertexColor && PrefabClassAcceptsVertexColor(cn))
+        {
+            // Instance-level tint: override any per-entity vertexcolor.
+            // Refresh geometry epair copies so brush/patch surfaces
+            // resolve the key from their own epairs like any authored
+            // key; point entities (misc_model/decals) read the entity
+            // epairs directly, so the refresh is a no-op for them.
+            SetKeyValue(e, "vertexcolor", vertexColor);
+            PrefabRefreshGeometryEpairs(e);
         }
     }
 }
@@ -1282,6 +1303,7 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
     qboolean instanceContent = qfalse;
     qboolean prefabNoSolid = BoolForKey(hostPrefab, "nosolid");
     qboolean prefabForceDetail = BoolForKey(hostPrefab, "forcedetail");
+    const char *prefabVertexColor = ValueForKey(hostPrefab, "vertexcolor");
     const char *prefabPathRaw = ValueForKey(hostPrefab, "prefab");
 
     if (!prefabPathRaw[0])
@@ -1475,9 +1497,10 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
         instanceContent = qtrue;
     }
 
-    // Apply prefab-level modifier keys (nosolid / forcedetail) to the kept
-    // entities and their brushes.
-    PrefabApplyInstanceFlags(prefabStart, prefabEnd, prefabNoSolid, prefabForceDetail);
+    // Apply prefab-level modifier keys (nosolid / forcedetail / vertexcolor)
+    // to the kept entities and their brushes.
+    PrefabApplyInstanceFlags(prefabStart, prefabEnd, prefabNoSolid,
+                             prefabForceDetail, prefabVertexColor);
 
     // Compact kept entities in this instance's appended tail.
     keptCount = 0;

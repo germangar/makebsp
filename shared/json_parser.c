@@ -16,6 +16,19 @@
         var = max_val;                                                                            \
     }
 
+static qboolean JSON_ObjectHasKey(struct json_object_s *obj, const char *key)
+{
+    struct json_object_element_s *el;
+    if (!obj)
+        return qfalse;
+    for (el = obj->start; el; el = el->next)
+    {
+        if (!Q_stricmp(el->name->string, key))
+            return qtrue;
+    }
+    return qfalse;
+}
+
 static void JSON_StripComments(char *buffer, int len)
 {
     int i;
@@ -539,29 +552,91 @@ static qboolean JSON_LoadGame_Internal(const char *filename, game_t *game, int d
         {
             const char *f = json_value_as_string(val)->string;
             if (!Q_stricmp(f, "halflambert"))
+            {
                 game->shadingModel = SHADING_MODEL_HALFLAMBERT;
+                if (!JSON_ObjectHasKey(obj, "shadingSoftBias"))
+                    game->shadingSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
+            }
             else if (!Q_stricmp(f, "quadratic"))
+            {
                 game->shadingModel = SHADING_MODEL_QUADRATIC;
+                if (!JSON_ObjectHasKey(obj, "shadingSoftBias"))
+                    game->shadingSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
+            }
             else if (!Q_stricmp(f, "doublequadratic"))
+            {
                 game->shadingModel = SHADING_MODEL_DOUBLEQUADRATIC;
+                if (!JSON_ObjectHasKey(obj, "shadingSoftBias"))
+                    game->shadingSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
+            }
             else if (!Q_stricmp(f, "unreal"))
+            {
                 game->shadingModel = SHADING_MODEL_UNREAL;
+                if (!JSON_ObjectHasKey(obj, "shadingSoftBias"))
+                    game->shadingSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
+            }
             else
+            {
                 game->shadingModel = SHADING_MODEL_LAMBERT;
+                if (!JSON_ObjectHasKey(obj, "shadingSoftBias"))
+                    game->shadingSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
+            }
+        }
+        else if (!Q_stricmp(key, "shadingSoftBias") && val->type == json_type_number)
+        {
+            game->shadingSoftBias = (float)atof(json_value_as_number(val)->number);
+            if (game->shadingSoftBias < 0.0f) game->shadingSoftBias = 0.0f;
+            if (game->shadingSoftBias > 1.0f) game->shadingSoftBias = 1.0f;
         }
         else if (!Q_stricmp(key, "sunShading") && val->type == json_type_string)
         {
             const char *f = json_value_as_string(val)->string;
             if (!Q_stricmp(f, "halflambert"))
+            {
                 game->sunShadingModel = SHADING_MODEL_HALFLAMBERT;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_HALFLAMBERT_SOFTBIAS;
+            }
             else if (!Q_stricmp(f, "quadratic"))
+            {
                 game->sunShadingModel = SHADING_MODEL_QUADRATIC;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_QUADRATIC_SOFTBIAS;
+            }
             else if (!Q_stricmp(f, "doublequadratic"))
+            {
                 game->sunShadingModel = SHADING_MODEL_DOUBLEQUADRATIC;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_DOUBLEQUADRATIC_SOFTBIAS;
+            }
             else if (!Q_stricmp(f, "unreal"))
+            {
                 game->sunShadingModel = SHADING_MODEL_UNREAL;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_UNREAL_SOFTBIAS;
+            }
             else
+            {
                 game->sunShadingModel = SHADING_MODEL_LAMBERT;
+                if (!JSON_ObjectHasKey(obj, "sunSoftBias"))
+                    game->sunSoftBias = SHADING_MODEL_LAMBERT_SOFTBIAS;
+            }
+        }
+        else if (!Q_stricmp(key, "sunSoftBias") && val->type == json_type_number)
+        {
+            game->sunSoftBias = (float)atof(json_value_as_number(val)->number);
+            if (game->sunSoftBias < 0.0f) game->sunSoftBias = 0.0f;
+            if (game->sunSoftBias > 1.0f) game->sunSoftBias = 1.0f;
         }
         else if (!Q_stricmp(key, "attenuation") && val->type == json_type_string)
         {
@@ -1007,6 +1082,8 @@ void JSON_ExportGame(const char *filename, game_t *game)
             "  \"lightgridMaoMaxLuma\": %.2f, /* Absolute luma ceiling on the MAO grid contribution (0 = uncapped) */\n"
             "  \"shading\": \"%s\",  /* [ lambert, halflambert, quadratic, doublequadratic, unreal ] */\n"
             "  \"sunShading\": \"%s\",  /* [ lambert, halflambert, quadratic, doublequadratic, unreal ] */\n"
+            "  \"shadingSoftBias\": %.2f, /* Soft bias for the shading model terminator wrap (0.0 to 1.0) */\n"
+            "  \"sunSoftBias\": %.2f, /* Soft bias specifically for the sun terminator wrap (0.0 to 1.0) */\n"
             "  \"attenuation\": \"%s\",  /* [ standard, soft, linear ] */\n"
             "  \"cutoff\": %f, /* Auto-scaled cutoff anchor: discard budget for a reference light 300 */\n"
             "  \"fadeout\": %f, /* Percentage of the light's outer radius to fade linearly until reaching cutoff */\n"
@@ -1069,6 +1146,8 @@ void JSON_ExportGame(const char *filename, game_t *game)
             game->lightgridMaoMaxLuma,
             shadingModelStr,
             sunShadingModelStr,
+            game->shadingSoftBias,
+            game->sunSoftBias,
             attenuationModelStr,
             game->cutoffAnchor,
             game->fadeout,
