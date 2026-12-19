@@ -315,6 +315,9 @@ void ProcessWorldModel(void)
     // add references to the final drawsurfs in the apropriate clusters
     FilterDrawsurfsIntoTree(e, tree);
 
+    // remove redundant detail-solid collision refs from final leaf lists
+    CollisionPruneBrushes(tree->headnode);
+
     EndModel(tree->headnode);
 
     FreeTree(tree);

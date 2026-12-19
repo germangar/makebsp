@@ -755,6 +755,9 @@ extern qboolean noautocaulk;
 void FilterDuplicateBrushes(void);
 void AutoCaulkBrushes(void);
 
+// collision_prune.c - redundant collision leaf-reference pruning pass
+void CollisionPruneBrushes(node_t *headnode);
+
 // convert_ktx.c
 void ConvertKTX(const char *path);
 void ConvertCRN(const char *path);
