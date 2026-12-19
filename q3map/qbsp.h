@@ -479,6 +479,7 @@ void BeginBSPFile(void);
 void EndBSPFile(void);
 
 void EmitBrushes(bspbrush_t *brushes);
+qboolean EmittedBrushDetail(int brushNum);
 
 void BeginModel(void);
 void EndModel(node_t *headnode);
@@ -756,7 +757,7 @@ void FilterDuplicateBrushes(void);
 void AutoCaulkBrushes(void);
 
 // collision_prune.c - redundant collision leaf-reference pruning pass
-void CollisionPruneBrushes(node_t *headnode);
+void CollisionPruneBSP(void);
 
 // convert_ktx.c
 void ConvertKTX(const char *path);

@@ -21,6 +21,46 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 #include "qbsp.h"
 
+// Per-emitted-brush detail flags (indexed by dbrush outputNumber). BSP brushes
+// only store a shaderNum, so per-brush detail flags from the .map are not
+// otherwise recoverable after the compile; the sidecar .srf stores this bitset
+// for the standalone -optimizecollision pass.
+static unsigned char *emittedBrushDetailBits;
+static int emittedBrushDetailBytes;
+
+qboolean EmittedBrushDetail(int brushNum)
+{
+	if ( !emittedBrushDetailBits || brushNum < 0 ||
+	     brushNum >= emittedBrushDetailBytes * 8 )
+		return qfalse;
+	return ( emittedBrushDetailBits[brushNum >> 3] & ( 1 << ( brushNum & 7 ) ) ) != 0;
+}
+
+static void RecordEmittedBrushDetail( int brushNum, qboolean detail )
+{
+	int needed = ( brushNum >> 3 ) + 1;
+
+	if ( needed > emittedBrushDetailBytes )
+	{
+		int newBytes = emittedBrushDetailBytes ? emittedBrushDetailBytes * 2 : 1024;
+		unsigned char *newBits;
+
+		while ( newBytes < needed )
+			newBytes *= 2;
+		newBits = realloc( emittedBrushDetailBits, newBytes );
+		if ( !newBits )
+			Error( "out of memory" );
+		memset( newBits + emittedBrushDetailBytes, 0, newBytes - emittedBrushDetailBytes );
+		emittedBrushDetailBits = newBits;
+		emittedBrushDetailBytes = newBytes;
+	}
+
+	if ( detail )
+		emittedBrushDetailBits[brushNum >> 3] |= (unsigned char)( 1 << ( brushNum & 7 ) );
+	else
+		emittedBrushDetailBits[brushNum >> 3] &= (unsigned char)~( 1 << ( brushNum & 7 ) );
+}
+
 /*
 ============
 EmitShader
@@ -455,6 +495,7 @@ void EmitBrushes ( bspbrush_t *brushes ) {
 			Error( "MAX_MAP_BRUSHES_LIMIT" );
 		}
 		b->outputNumber = numbrushes;
+		RecordEmittedBrushDetail( b->outputNumber, b->detail );
 		db = &dbrushes[numbrushes];
 		numbrushes++;
 

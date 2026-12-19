@@ -65,7 +65,9 @@ Makebsp is a high-performance idTech 3 BSP compiler modernization based on the o
 > ```bash
 > makebsp.exe -game <gamename> <mapname>
 > makelight.exe -game <gamename> -upscale <mapname>
+> makebsp.exe -game <gamename> -optimizecollision <mapname>
 > ```
+> * **Final step**: `-optimizecollision` runs on the already-lit BSP and rewrites it in place, removing collision fragments already covered by stronger or equal collision brushes. Run it after `makelight`, not before.
 
 ---
 ## 💡 Key Features
@@ -177,7 +179,7 @@ The **Worldspawn entity** should be used to define map-specific lighting and sur
 ### 3. CLI Arguments (Build Modifiers)
 Command-line arguments should be treated as **build-specific modifiers**. Use them to toggle between "fast" development builds and "high-quality" final bakes. For example:
 - **Dev Build:** Use `-fast` (which ignores high-resolution lightmap requests in `makebsp` and forces fast rasterized voxelization in `makelight`) or a larger `-samplesize` via CLI to get quick feedback.
-- **Final Build:** Use `-upscale` or smaller `-samplesize` to maximize fidelity for the release version.
+- **Final Build:** Use `-upscale` or smaller `-samplesize` to maximize fidelity for the release version, then run `makebsp -optimizecollision <mapname>` after `makelight` to strip redundant collision refs from the lit BSP.
 
 By following this hierarchy, your map source files (`.map`) remain portable and consistent, while you retain the flexibility to control the compile-time/quality tradeoff on a per-build basis.
 
@@ -610,6 +612,7 @@ Used to compile a `.map` file into a `.bsp` file.
 
 *From q3map:*
 - `-onlyents`: Only update the entities lump in an existing BSP file.
+- `-optimizecollision`: Load an existing BSP file, remove collision leaf-brush references whose brush fragments are already covered by stronger or equal collision brushes in the same leaf, and rewrite the BSP in place. `CONTENTS_TRISOUP` `misc_model` collision hulls are treated as ordinary solid collision and may be pruned, so run it **after** `makelight` has finished (before lighting, `makelight`'s PointInSolid opacity checks may miss those pruned hulls). Prints a `--- OptimizeCollision ---` header and one summary line with the pruned, single-brush, and union counts; `-v` shows detailed stats. The compile appends a per-brush detail bitset to the cache `.srf` sidecar so this pass sees the same detail flags as the compile; if the sidecar is missing or stale it falls back to inferring detail from shader content flags.
 - `-onlytextures`: Only update the texture info in an existing BSP file.
 - `-micro <V>`: Set the threshold volume for "microbrushes" to be ignored (default is very small).
 - `-fulldetail`: Treat all brushes as structural (ignores the "detail" flag).

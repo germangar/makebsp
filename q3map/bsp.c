@@ -35,6 +35,7 @@ qboolean nodetail;
 qboolean fulldetail;
 qboolean nowater;
 qboolean onlyents;
+qboolean optimizecollision;
 qboolean leaktest;
 qboolean verboseentities;
 qboolean noCurveBrushes;
@@ -314,9 +315,6 @@ void ProcessWorldModel(void)
 
     // add references to the final drawsurfs in the apropriate clusters
     FilterDrawsurfsIntoTree(e, tree);
-
-    // remove redundant detail-solid collision refs from final leaf lists
-    CollisionPruneBrushes(tree->headnode);
 
     EndModel(tree->headnode);
 
@@ -730,6 +728,33 @@ static void WriteSurfaceExtraFile(const char *path)
 
     fwrite(&numDrawSurfaces, sizeof(int), 1, f);
     fwrite(drawExtraSurfaces, sizeof(extraSurface_t), numDrawSurfaces, f);
+
+    // Trailing section: per-emitted-brush detail bitset for -optimizecollision.
+    // makelight only reads the surface count and that many extraSurface_t
+    // entries, so the appended section is ignored by older readers.
+    {
+        static const char magic[4] = { 'M', 'B', 'D', 'T' };
+        int version = 1;
+        int numBrushBytes = (numbrushes + 7) >> 3;
+        unsigned char *bits = calloc((size_t)(numBrushBytes > 0 ? numBrushBytes : 1), 1);
+        int bnum;
+
+        if (bits)
+        {
+            for (bnum = 0; bnum < numbrushes; bnum++)
+            {
+                if (EmittedBrushDetail(bnum))
+                    bits[bnum >> 3] |= (unsigned char)(1 << (bnum & 7));
+            }
+            fwrite(magic, 1, sizeof(magic), f);
+            fwrite(&version, sizeof(int), 1, f);
+            fwrite(&numbrushes, sizeof(int), 1, f);
+            if (numBrushBytes > 0)
+                fwrite(bits, 1, (size_t)numBrushBytes, f);
+            free(bits);
+        }
+    }
+
     fclose(f);
 }
 
@@ -1084,6 +1109,11 @@ int main(int argc, char **argv)
             _printf("onlyents = true\n");
             onlyents = qtrue;
         }
+        else if (!strcmp(argv[i], "-optimizecollision"))
+        {
+            _printf("optimizecollision = true\n");
+            optimizecollision = qtrue;
+        }
         else if (!strcmp(argv[i], "-micro"))
         {
             if (i + 1 >= argc || argv[i + 1][0] == '-')
@@ -1354,6 +1384,7 @@ int main(int argc, char **argv)
                 "   nodetail       = ignore detail brushes\n");
         _printf("   fulldetail     = treat all brushes as structural\n"
                 "   onlyents       = only update entities in an existing BSP\n"
+                "   optimizecollision = prune redundant collision refs in an existing BSP\n"
                 "   micro <V>      = set the micro volume threshold to V\n"
                 "   nofog          = don't process fog volumes\n"
                 "   nosubdivide    = don't subdivide large surfaces\n"
@@ -1439,7 +1470,7 @@ int main(int argc, char **argv)
     // its byproducts (the .srf sidecar in the cache dir, the .prt/.lin
     // files) must survive too: makelight reads the sidecar afterwards and
     // the portal data stays valid since geometry is unchanged.
-    if (!onlyents)
+    if (!onlyents && !optimizecollision)
     {
         ClearCacheDirectory();
 
@@ -1454,6 +1485,13 @@ int main(int argc, char **argv)
             !Q_AppendString(path, sizeof(path), ".lin"))
             Error("Leak filename is too long");
         remove(path);
+    }
+
+    if (optimizecollision)
+    {
+        CollisionPruneBSP();
+        Broadcast_Shutdown();
+        return 0;
     }
 
     strcpy(name, ExpandArg(argv[i]));

@@ -1,18 +1,25 @@
 /*
 ===========================================================================
-Collision prune pass (Phase 2: remove single-brush-covered fragments).
+Collision optimizer (-optimizecollision: remove covered collision fragments).
 
-Self-contained post-BSP pass over final leaf brushlists. It checks whether
-detail solid collision fragments are entirely covered by other solid
-fragments in the same leaf. Fragments covered by a single kept solid or by
-the union of kept solids are unlinked from the leaf brushlist and freed.
-Union attempts that hit the residual piece cap are conservatively retained.
+Standalone pass over an existing BSP's final leaf brushlists. It checks
+whether detail collision fragments are entirely covered by other collision
+fragments in the same leaf:
 
-Rendering, original brushes and the BSP tree are untouched. Only redundant
-leaf brush references are removed.
+  - solid (fullclip) can cover solid, playerclip and monsterclip;
+  - playerclip can only cover playerclip (plus solid covers it);
+  - monsterclip can only cover monsterclip (plus solid covers it).
 
-To remove this feature: delete this file, the prototype in qbsp.h and the
-CollisionPruneBrushes() call in ProcessWorldModel() (bsp.c).
+Fragments covered by a single kept fragment or by the union of kept
+fragments are removed from the leaf brushlist. Union attempts that hit the
+residual piece cap are conservatively retained.
+
+Rendering, brushes, brush sides, planes and the BSP tree are untouched; only
+leaf brush references are compacted and the BSP is rewritten in place.
+
+To remove this feature: delete this file, the prototype in qbsp.h, the
+CollisionPruneBSP() call in bsp.c and the .srf detail bitset appended in
+WriteSurfaceExtraFile() (bsp.c) / recorded in EmitBrushes() (writebsp.c).
 ===========================================================================
 */
 
@@ -35,36 +42,85 @@ CollisionPruneBrushes() call in ProcessWorldModel() (bsp.c).
 #define PRUNE_MAX_RESIDUAL_PIECES 64
 
 // ---------------------------------------------------------------------------
-// Content classes. Phase 1 only classifies plain solid collision brushes.
-// Phase 3 will extend PruneCanCover() with blocking-mask rules for clips.
+// Content classes (blocking masks).
+//
+// A coverer may only cover a candidate if it blocks at least the same trace
+// categories. Solid (fullclip) blocks everything and can cover any supported
+// class. A clip class can only cover the same clip class (not the other one),
+// even if a particular game happens to make playerclip block monsters too.
 // ---------------------------------------------------------------------------
 
 typedef enum
 {
     PRUNE_CLASS_NONE = 0,
-    PRUNE_CLASS_SOLID
+    PRUNE_CLASS_SOLID = 1 << 0,
+    PRUNE_CLASS_PLAYERCLIP = 1 << 1,
+    PRUNE_CLASS_MONSTERCLIP = 1 << 2
 } pruneClass_t;
+
+// Trace/query categories a brush blocks. Solid blocks every supported
+// category; clips only block their own. A coverer must block a superset of
+// the candidate's categories.
+typedef enum
+{
+    PRUNE_BLOCK_SOLID = 1 << 0,
+    PRUNE_BLOCK_PLAYER = 1 << 1,
+    PRUNE_BLOCK_MONSTER = 1 << 2
+} pruneBlock_t;
+
+static int PruneBlockMask(pruneClass_t cls)
+{
+    int mask = 0;
+
+    if (cls & PRUNE_CLASS_SOLID)
+        return PRUNE_BLOCK_SOLID | PRUNE_BLOCK_PLAYER | PRUNE_BLOCK_MONSTER;
+    if (cls & PRUNE_CLASS_PLAYERCLIP)
+        mask |= PRUNE_BLOCK_PLAYER;
+    if (cls & PRUNE_CLASS_MONSTERCLIP)
+        mask |= PRUNE_BLOCK_MONSTER;
+    return mask;
+}
 
 static int PruneNormalizeContents(int contents)
 {
     // DETAIL/STRUCTURAL are bookkeeping flags; TRANSLUCENT is a q3map/light
     // marker that does not stop the brush from colliding as solid (generated
     // misc_model collision brushes and translucent detail brushes carry it).
-    return contents & ~(CONTENTS_DETAIL | CONTENTS_STRUCTURAL | CONTENTS_TRANSLUCENT);
+    // TRISOUP marks generated misc_model collision hulls; treat it like the
+    // other flags so those hulls prune as ordinary solid collision.
+    return contents & ~(CONTENTS_DETAIL | CONTENTS_STRUCTURAL |
+                        CONTENTS_TRANSLUCENT | CONTENTS_TRISOUP);
 }
 
 static pruneClass_t PruneClassifyContents(int contents)
 {
-    if (PruneNormalizeContents(contents) == CONTENTS_SOLID)
-        return PRUNE_CLASS_SOLID;
-    return PRUNE_CLASS_NONE;
+    int normalized = PruneNormalizeContents(contents);
+    int supported = CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP;
+    int cls = PRUNE_CLASS_NONE;
+
+    // Only prune brushes whose collision behavior is fully described by the
+    // supported contents bits. Liquids, fog, portals, etc. are ignored.
+    if (normalized & ~supported)
+        return PRUNE_CLASS_NONE;
+
+    if (normalized & CONTENTS_SOLID)
+        cls |= PRUNE_CLASS_SOLID;
+    if (normalized & CONTENTS_PLAYERCLIP)
+        cls |= PRUNE_CLASS_PLAYERCLIP;
+    if (normalized & CONTENTS_MONSTERCLIP)
+        cls |= PRUNE_CLASS_MONSTERCLIP;
+
+    return (pruneClass_t)cls;
 }
 
 static qboolean PruneCanCover(pruneClass_t candidate, pruneClass_t coverer)
 {
-    if (candidate == PRUNE_CLASS_NONE)
+    int candidateBlocks = PruneBlockMask(candidate);
+    int covererBlocks = PruneBlockMask(coverer);
+
+    if (!candidateBlocks)
         return qfalse;
-    return coverer == candidate;
+    return (covererBlocks & candidateBlocks) == candidateBlocks;
 }
 
 // ---------------------------------------------------------------------------
@@ -84,6 +140,7 @@ typedef struct
     vec_t volume;
     vec3_t mins, maxs;
     int origId;
+    int sourceIndex; // caller-owned reference index (standalone BSP mode)
 } pruneFragment_t;
 
 typedef struct
@@ -93,12 +150,18 @@ typedef struct
     int leafBrushRefs;
     int detailRefs;
     int candidateFragments;
+    int candidateSolid;
+    int candidatePlayerClip;
+    int candidateMonsterClip;
     int coveredFragments;
     int coveredSingle;
     int coveredUnion;
     int removedFragments;
     int removedSingle;
     int removedUnion;
+    int removedSolid;
+    int removedPlayerClip;
+    int removedMonsterClip;
     int removeFailures;
     int capAborts;
     int totalCandidateOriginals;
@@ -347,30 +410,6 @@ static void PruneFreePieces(bspbrush_t **pieces, int count)
 
 /*
 ==================
-PruneRemoveLeafBrush
-
-Unlinks a fragment from the leaf brushlist and frees it. Returns false if the
-brush was not found (the caller keeps it in that case).
-==================
-*/
-static qboolean PruneRemoveLeafBrush(node_t *node, bspbrush_t *brush)
-{
-    bspbrush_t **link;
-
-    for (link = &node->brushlist; *link; link = &(*link)->next)
-    {
-        if (*link == brush)
-        {
-            *link = brush->next;
-            FreeBrush(brush);
-            return qtrue;
-        }
-    }
-    return qfalse;
-}
-
-/*
-==================
 PruneSubtractPiece
 
 Takes ownership of piece and subtracts the convex cover brush from it,
@@ -535,57 +574,37 @@ static void PruneInitFragment(pruneFragment_t *f, bspbrush_t *b)
     f->origId = b->original ? b->original->outputNumber : -1;
 }
 
-static void PruneProcessLeaf(node_t *node, pruneStats_t *stats,
-                             int *origTotal, int *origCovered,
-                             int *origRemoved, int origCap)
+/*
+==================
+PruneProcessFragments
+
+Shared per-leaf selection logic. frags[] contains only usable supported
+fragments; the callback removes a covered fragment from its owning leaf
+list and returns qtrue on success. A failed/declined removal keeps the
+fragment as a coverer for later candidates.
+==================
+*/
+typedef qboolean (*pruneRemoveFn)(void *ctx, pruneFragment_t *frag);
+
+static void PruneProcessFragments(pruneFragment_t *frags, int fragCount,
+                                  int *origTotal, int *origCovered,
+                                  int *origRemoved, int origCap,
+                                  pruneStats_t *stats,
+                                  pruneRemoveFn removeFn, void *removeCtx)
 {
-    bspbrush_t *b;
-    pruneFragment_t *frags = NULL;
     pruneFragment_t *cands = NULL;
     pruneFragment_t *kept = NULL;
-    int numLeafRefs = 0;
-    int fragCount = 0;
     int candCount = 0;
     int keptCount = 0;
     int i;
 
-    for (b = node->brushlist; b; b = b->next)
-    {
-        numLeafRefs++;
-        if (b->detail)
-            stats->detailRefs++;
-    }
-    stats->leafBrushRefs += numLeafRefs;
-
-    if (node->opaque || numLeafRefs == 0)
+    if (fragCount <= 0)
         return;
 
-    frags = (pruneFragment_t *)malloc(sizeof(*frags) * numLeafRefs);
-    cands = (pruneFragment_t *)malloc(sizeof(*cands) * numLeafRefs);
-    kept = (pruneFragment_t *)malloc(sizeof(*kept) * numLeafRefs);
-    if (!frags || !cands || !kept)
+    cands = (pruneFragment_t *)malloc(sizeof(*cands) * fragCount);
+    kept = (pruneFragment_t *)malloc(sizeof(*kept) * fragCount);
+    if (!cands || !kept)
     {
-        free(frags);
-        free(cands);
-        free(kept);
-        return;
-    }
-
-    for (b = node->brushlist; b; b = b->next)
-    {
-        if (b->nosolid)
-            continue;
-        PruneInitFragment(&frags[fragCount], b);
-        if (frags[fragCount].cls == PRUNE_CLASS_NONE)
-            continue;
-        if (frags[fragCount].volume <= PRUNE_VOLUME_EPSILON)
-            continue;
-        fragCount++;
-    }
-
-    if (fragCount == 0)
-    {
-        free(frags);
         free(cands);
         free(kept);
         return;
@@ -598,6 +617,12 @@ static void PruneProcessLeaf(node_t *node, pruneStats_t *stats,
         {
             cands[candCount++] = *f;
             stats->candidateFragments++;
+            if (f->cls & PRUNE_CLASS_SOLID)
+                stats->candidateSolid++;
+            if (f->cls & PRUNE_CLASS_PLAYERCLIP)
+                stats->candidatePlayerClip++;
+            if (f->cls & PRUNE_CLASS_MONSTERCLIP)
+                stats->candidateMonsterClip++;
             if (f->origId >= 0 && f->origId < origCap)
                 origTotal[f->origId]++;
         }
@@ -626,13 +651,19 @@ static void PruneProcessLeaf(node_t *node, pruneStats_t *stats,
                 stats->coveredUnion++;
             if (cand->origId >= 0 && cand->origId < origCap)
                 origCovered[cand->origId]++;
-            if (PruneRemoveLeafBrush(node, cand->brush))
+            if (removeFn && removeFn(removeCtx, cand))
             {
                 stats->removedFragments++;
                 if (cover == PRUNE_COVER_SINGLE)
                     stats->removedSingle++;
                 else
                     stats->removedUnion++;
+                if (cand->cls & PRUNE_CLASS_SOLID)
+                    stats->removedSolid++;
+                if (cand->cls & PRUNE_CLASS_PLAYERCLIP)
+                    stats->removedPlayerClip++;
+                if (cand->cls & PRUNE_CLASS_MONSTERCLIP)
+                    stats->removedMonsterClip++;
                 if (cand->origId >= 0 && cand->origId < origCap)
                     origRemoved[cand->origId]++;
                 continue; // deleted; must not cover later candidates
@@ -644,103 +675,492 @@ static void PruneProcessLeaf(node_t *node, pruneStats_t *stats,
         kept[keptCount++] = *cand;
     }
 
-    free(frags);
     free(cands);
     free(kept);
 }
 
-static void PruneWalkNode(node_t *node, pruneStats_t *stats,
-                          int *origTotal, int *origCovered,
-                          int *origRemoved, int origCap)
-{
-    if (!node)
-        return;
-
-    if (node->planenum != PLANENUM_LEAF)
-    {
-        PruneWalkNode(node->children[0], stats, origTotal, origCovered,
-                      origRemoved, origCap);
-        PruneWalkNode(node->children[1], stats, origTotal, origCovered,
-                      origRemoved, origCap);
-        return;
-    }
-
-    stats->leaves++;
-    PruneProcessLeaf(node, stats, origTotal, origCovered, origRemoved, origCap);
-}
-
 // ---------------------------------------------------------------------------
-// Entry point
+// Stats reporting
 // ---------------------------------------------------------------------------
 
-void CollisionPruneBrushes(node_t *headnode)
+static void PruneReportStats(pruneStats_t *stats,
+                             int *origTotal, int *origCovered,
+                             int *origRemoved, int origCap)
 {
-    pruneStats_t stats;
-    int *origTotal = NULL;
-    int *origCovered = NULL;
-    int *origRemoved = NULL;
-    int origCap;
     int i;
-    double startTime;
-
-    if (!headnode)
-        return;
-
-    memset(&stats, 0, sizeof(stats));
-    origCap = (numbrushes > 0) ? numbrushes : 1;
-    origTotal = (int *)calloc((size_t)origCap, sizeof(int));
-    origCovered = (int *)calloc((size_t)origCap, sizeof(int));
-    origRemoved = (int *)calloc((size_t)origCap, sizeof(int));
-    if (!origTotal || !origCovered || !origRemoved)
-    {
-        free(origTotal);
-        free(origCovered);
-        free(origRemoved);
-        return;
-    }
-
-    startTime = omp_get_wtime();
-    PruneWalkNode(headnode, &stats, origTotal, origCovered, origRemoved, origCap);
-    stats.elapsedSeconds = omp_get_wtime() - startTime;
 
     for (i = 0; i < origCap; i++)
     {
         if (origTotal[i] > 0)
         {
-            stats.totalCandidateOriginals++;
+            stats->totalCandidateOriginals++;
             if (origCovered[i] >= origTotal[i])
-                stats.fullyCoveredOriginals++;
+                stats->fullyCoveredOriginals++;
             if (origRemoved[i] >= origTotal[i])
-                stats.fullyRemovedOriginals++;
+                stats->fullyRemovedOriginals++;
         }
     }
 
-    _printf("----- Collision Prune -----\n");
-    _printf("%5i leaves, %5i with candidate solid detail fragments\n",
-            stats.leaves, stats.candidateLeaves);
-    _printf("%6i leaf brush refs, %6i detail refs, %6i solid-detail candidate fragments\n",
-            stats.leafBrushRefs, stats.detailRefs, stats.candidateFragments);
-    if (stats.candidateFragments > 0)
+    _printf("%5i leaves, %5i with candidate collision detail fragments\n",
+            stats->leaves, stats->candidateLeaves);
+    _printf("%6i leaf brush refs, %6i detail refs, %6i candidate fragments (solid %i, playerclip %i, monsterclip %i)\n",
+            stats->leafBrushRefs, stats->detailRefs, stats->candidateFragments,
+            stats->candidateSolid, stats->candidatePlayerClip, stats->candidateMonsterClip);
+    if (stats->candidateFragments > 0)
     {
         _printf("%6i covered fragments (%.2f%%): %6i single-brush, %6i union, %i cap aborts\n",
-                stats.coveredFragments,
-                100.0 * (double)stats.coveredFragments / (double)stats.candidateFragments,
-                stats.coveredSingle, stats.coveredUnion, stats.capAborts);
-        _printf("%6i fragments removed: %6i single-brush, %6i union, %i removal failures; leaf brush refs %i -> %i\n",
-                stats.removedFragments, stats.removedSingle, stats.removedUnion,
-                stats.removeFailures, stats.leafBrushRefs,
-                stats.leafBrushRefs - stats.removedFragments);
+                stats->coveredFragments,
+                100.0 * (double)stats->coveredFragments / (double)stats->candidateFragments,
+                stats->coveredSingle, stats->coveredUnion, stats->capAborts);
+        _printf("%6i fragments removed: %6i single-brush, %6i union, %i removal failures\n",
+                stats->removedFragments, stats->removedSingle, stats->removedUnion,
+                stats->removeFailures);
+        _printf("  removed by class: solid %i, playerclip %i, monsterclip %i; leaf brush refs %i -> %i\n",
+                stats->removedSolid, stats->removedPlayerClip, stats->removedMonsterClip,
+                stats->leafBrushRefs, stats->leafBrushRefs - stats->removedFragments);
         _printf("%5i of %5i detail brushes fully removed (%.2f%%), %5i fully covered\n",
-                stats.fullyRemovedOriginals, stats.totalCandidateOriginals,
-                stats.totalCandidateOriginals > 0
-                    ? 100.0 * (double)stats.fullyRemovedOriginals /
-                          (double)stats.totalCandidateOriginals
+                stats->fullyRemovedOriginals, stats->totalCandidateOriginals,
+                stats->totalCandidateOriginals > 0
+                    ? 100.0 * (double)stats->fullyRemovedOriginals /
+                          (double)stats->totalCandidateOriginals
                     : 0.0,
-                stats.fullyCoveredOriginals);
+                stats->fullyCoveredOriginals);
     }
-    _printf("%8.3f seconds elapsed\n", stats.elapsedSeconds);
+    _printf("%8.3f seconds elapsed\n", stats->elapsedSeconds);
+}
 
+// ---------------------------------------------------------------------------
+// Standalone BSP rewrite (-optimizecollision)
+// ---------------------------------------------------------------------------
+
+typedef struct
+{
+    bspbrush_t *brush;
+    qboolean built;
+} pruneBspBrushCache_t;
+
+typedef struct
+{
+    pruneStats_t *stats;
+    int *origTotal;
+    int *origCovered;
+    int *origRemoved;
+    int origCap;
+    pruneBspBrushCache_t *cache;
+    qboolean *removeRefs;
+    int *pathPlanes;
+    int *pathSides;
+    int pathDepthCap;
+    unsigned char *detailBits; // per-brush detail bitset from .srf, or NULL
+} pruneBspCtx_t;
+
+// Load the per-brush detail bitset appended to cache/<map>.srf by the compile.
+// Returns NULL when absent, stale (brush count mismatch), or malformed.
+static unsigned char *PruneLoadDetailBits(int expectedBrushes)
+{
+    char baseName[256];
+    char baseDir[1024];
+    char cacheDir[1024];
+    char fileName[260];
+    char srfPath[1024];
+    static const char magic[4] = { 'M', 'B', 'D', 'T' };
+    FILE *f;
+    int count, version, nbrushes, bytes;
+    char fileMagic[4];
+    unsigned char *bits;
+
+    ExtractFileBase(source, baseName);
+    GetMapOutputDir(source, baseDir);
+    if (!Q_ComposePath(cacheDir, sizeof(cacheDir), baseDir, "cache"))
+        return NULL;
+    snprintf(fileName, sizeof(fileName), "%s.srf", baseName);
+    if (!Q_ComposePath(srfPath, sizeof(srfPath), cacheDir, fileName))
+        return NULL;
+
+    f = fopen(srfPath, "rb");
+    if (!f)
+        return NULL;
+
+    if (fread(&count, sizeof(int), 1, f) != 1 || count < 0 ||
+        fseek(f, (long)((size_t)count * sizeof(extraSurface_t)), SEEK_CUR) != 0 ||
+        fread(fileMagic, 1, sizeof(fileMagic), f) != sizeof(fileMagic) ||
+        memcmp(fileMagic, magic, sizeof(magic)) != 0 ||
+        fread(&version, sizeof(int), 1, f) != 1 || version != 1 ||
+        fread(&nbrushes, sizeof(int), 1, f) != 1 ||
+        nbrushes != expectedBrushes || nbrushes < 0)
+    {
+        fclose(f);
+        return NULL;
+    }
+
+    bytes = (nbrushes + 7) >> 3;
+    bits = (unsigned char *)malloc((size_t)(bytes > 0 ? bytes : 1));
+    if (!bits)
+    {
+        fclose(f);
+        return NULL;
+    }
+    if (bytes > 0 && fread(bits, 1, (size_t)bytes, f) != (size_t)bytes)
+    {
+        free(bits);
+        fclose(f);
+        return NULL;
+    }
+    fclose(f);
+    return bits;
+}
+
+static qboolean PruneLoadBspPlanes(void)
+{
+    int i;
+    int cap = numplanes;
+
+    if (game && game->maxMapPlanes > cap)
+        cap = game->maxMapPlanes;
+    if (cap < 2)
+        cap = 2;
+
+    mapplanes = (plane_t *)calloc((size_t)cap, sizeof(plane_t));
+    if (!mapplanes)
+        return qfalse;
+
+    for (i = 0; i < numplanes; i++)
+    {
+        VectorCopy(dplanes[i].normal, mapplanes[i].normal);
+        mapplanes[i].dist = dplanes[i].dist;
+        mapplanes[i].type = PlaneTypeForNormal(mapplanes[i].normal);
+        mapplanes[i].hash_chain = NULL;
+    }
+    nummapplanes = numplanes;
+    return qtrue;
+}
+
+static bspbrush_t *PruneGetBspBrush(pruneBspCtx_t *ctx, int brushNum)
+{
+    pruneBspBrushCache_t *ce;
+    dbrush_t *db;
+    bspbrush_t *b;
+    int i;
+
+    if (brushNum < 0 || brushNum >= numbrushes)
+        return NULL;
+
+    ce = &ctx->cache[brushNum];
+    if (ce->built)
+        return ce->brush;
+
+    ce->built = qtrue;
+    ce->brush = NULL;
+    db = &dbrushes[brushNum];
+    if (db->numSides < 3 || db->numSides > MAX_BRUSH_SIDES ||
+        db->firstSide < 0 || db->firstSide + db->numSides > numbrushsides)
+        return NULL;
+
+    b = AllocBrush(db->numSides);
+    b->numsides = db->numSides;
+    b->outputNumber = brushNum;
+    b->original = b;
+    if (db->shaderNum >= 0 && db->shaderNum < numShaders)
+        b->contents = dshaders[db->shaderNum].contentFlags;
+    else
+        b->contents = 0;
+
+    // The BSP does not store the compiler's brush detail bit. Prefer the
+    // per-brush bitset the compile appended to the .srf sidecar; fall back to
+    // deriving it from the shader content flags the same way
+    // SetBrushContents() does when the sidecar is unavailable or stale.
+    if (ctx->detailBits)
+        b->detail = (ctx->detailBits[brushNum >> 3] &
+                     (unsigned char)(1 << (brushNum & 7))) != 0;
+    else
+        b->detail = ((b->contents & (CONTENTS_DETAIL | CONTENTS_TRISOUP)) != 0) ||
+                    ((b->contents & CONTENTS_TRANSLUCENT) &&
+                     !(b->contents & CONTENTS_STRUCTURAL));
+
+    for (i = 0; i < db->numSides; i++)
+    {
+        int planeNum = dbrushsides[db->firstSide + i].planeNum;
+        if (planeNum < 0 || planeNum >= numplanes ||
+            (planeNum ^ 1) < 0 || (planeNum ^ 1) >= numplanes)
+        {
+            FreeBrush(b);
+            return NULL;
+        }
+        b->sides[i].planenum = planeNum;
+        b->sides[i].contents = b->contents;
+    }
+
+    if (!CreateBrushWindings(b))
+    {
+        FreeBrush(b);
+        return NULL;
+    }
+
+    ce->brush = b;
+    return b;
+}
+
+static bspbrush_t *PruneClipBspToLeaf(bspbrush_t *orig,
+                                      const int *pathPlanes,
+                                      const int *pathSides, int depth)
+{
+    bspbrush_t *piece = CopyBrush(orig);
+    int d;
+
+    for (d = 0; d < depth && piece; d++)
+    {
+        bspbrush_t *front = NULL;
+        bspbrush_t *back = NULL;
+
+        PruneClipBrushByPlane(piece, pathPlanes[d], &front, &back);
+        FreeBrush(piece);
+        if (pathSides[d] == 0)
+        {
+            if (back)
+                FreeBrush(back);
+            piece = front;
+        }
+        else
+        {
+            if (front)
+                FreeBrush(front);
+            piece = back;
+        }
+    }
+    return piece;
+}
+
+static qboolean PruneBspRemoveRef(void *removeCtx, pruneFragment_t *frag)
+{
+    pruneBspCtx_t *ctx = (pruneBspCtx_t *)removeCtx;
+
+    if (frag->sourceIndex < 0 || frag->sourceIndex >= numleafbrushes)
+        return qfalse;
+    if (ctx->removeRefs[frag->sourceIndex])
+        return qfalse;
+    ctx->removeRefs[frag->sourceIndex] = qtrue;
+    return qtrue;
+}
+
+static void PruneProcessBspLeaf(pruneBspCtx_t *ctx, int leafIndex, int depth)
+{
+    dleaf_t *leaf;
+    pruneFragment_t *frags;
+    int first, count, j, i;
+    int fragCount = 0;
+
+    if (leafIndex < 0 || leafIndex >= numleafs)
+        return;
+
+    leaf = &dleafs[leafIndex];
+    first = leaf->firstLeafBrush;
+    count = leaf->numLeafBrushes;
+    ctx->stats->leaves++;
+    if (first < 0 || count < 0 || first + count > numleafbrushes)
+        return;
+
+    ctx->stats->leafBrushRefs += count;
+    for (j = 0; j < count; j++)
+    {
+        bspbrush_t *orig = PruneGetBspBrush(ctx, dleafbrushes[first + j]);
+        if (orig && orig->detail)
+            ctx->stats->detailRefs++;
+    }
+
+    if (leaf->cluster == -1 || count == 0)
+        return;
+
+    frags = (pruneFragment_t *)malloc(sizeof(*frags) * count);
+    if (!frags)
+        return;
+
+    for (j = 0; j < count; j++)
+    {
+        int brushNum = dleafbrushes[first + j];
+        bspbrush_t *orig = PruneGetBspBrush(ctx, brushNum);
+        bspbrush_t *piece;
+
+        if (!orig)
+            continue;
+        if (PruneClassifyContents(orig->contents) == PRUNE_CLASS_NONE)
+            continue;
+        if (BrushVolume(orig) <= PRUNE_VOLUME_EPSILON)
+            continue;
+
+        piece = PruneClipBspToLeaf(orig, ctx->pathPlanes, ctx->pathSides, depth);
+        if (!piece)
+            continue;
+
+        PruneInitFragment(&frags[fragCount], piece);
+        if (frags[fragCount].cls == PRUNE_CLASS_NONE ||
+            frags[fragCount].volume <= PRUNE_VOLUME_EPSILON)
+        {
+            FreeBrush(piece);
+            continue;
+        }
+        frags[fragCount].origId = brushNum;
+        frags[fragCount].sourceIndex = first + j;
+        fragCount++;
+    }
+
+    PruneProcessFragments(frags, fragCount, ctx->origTotal, ctx->origCovered,
+                          ctx->origRemoved, ctx->origCap, ctx->stats,
+                          PruneBspRemoveRef, ctx);
+
+    for (i = 0; i < fragCount; i++)
+        FreeBrush(frags[i].brush);
+    free(frags);
+}
+
+static void PruneWalkBspNode(pruneBspCtx_t *ctx, int nodeNum, int depth)
+{
+    dnode_t *n;
+
+    if (nodeNum < 0)
+    {
+        PruneProcessBspLeaf(ctx, -nodeNum - 1, depth);
+        return;
+    }
+    if (nodeNum >= numnodes)
+        return;
+
+    n = &dnodes[nodeNum];
+    if (n->planeNum < 0 || n->planeNum >= numplanes)
+        return;
+    if (depth >= ctx->pathDepthCap)
+        return;
+
+    ctx->pathPlanes[depth] = n->planeNum;
+    ctx->pathSides[depth] = 0;
+    PruneWalkBspNode(ctx, n->children[0], depth + 1);
+    ctx->pathSides[depth] = 1;
+    PruneWalkBspNode(ctx, n->children[1], depth + 1);
+}
+
+void CollisionPruneBSP(void)
+{
+    char out[1024];
+    pruneStats_t stats;
+    pruneBspCtx_t ctx;
+    int *origTotal = NULL;
+    int *origCovered = NULL;
+    int *origRemoved = NULL;
+    int *newLeafBrushes = NULL;
+    int origCap;
+    int cacheCap;
+    int i;
+    int writeIndex;
+    double startTime;
+
+    out[0] = '\0';
+    if (!Q_AppendString(out, sizeof(out), source) ||
+        !Q_AppendString(out, sizeof(out), ".bsp"))
+        Error("BSP filename is too long");
+
+    LoadBSPFile(out);
+    ParseEntities();
+
+    if (!PruneLoadBspPlanes())
+        Error("CollisionPruneBSP: could not allocate BSP planes");
+
+    memset(&stats, 0, sizeof(stats));
+    memset(&ctx, 0, sizeof(ctx));
+    origCap = (numbrushes > 0) ? numbrushes : 1;
+    cacheCap = origCap;
+    origTotal = (int *)calloc((size_t)origCap, sizeof(int));
+    origCovered = (int *)calloc((size_t)origCap, sizeof(int));
+    origRemoved = (int *)calloc((size_t)origCap, sizeof(int));
+    ctx.cache = (pruneBspBrushCache_t *)calloc((size_t)cacheCap, sizeof(pruneBspBrushCache_t));
+    ctx.removeRefs = (qboolean *)calloc((size_t)(numleafbrushes > 0 ? numleafbrushes : 1),
+                                        sizeof(qboolean));
+    ctx.pathDepthCap = (numnodes > 0) ? numnodes + 1 : 1;
+    ctx.pathPlanes = (int *)calloc((size_t)ctx.pathDepthCap, sizeof(int));
+    ctx.pathSides = (int *)calloc((size_t)ctx.pathDepthCap, sizeof(int));
+    if (!origTotal || !origCovered || !origRemoved || !ctx.cache ||
+        !ctx.removeRefs || !ctx.pathPlanes || !ctx.pathSides)
+        Error("CollisionPruneBSP: out of memory");
+
+    ctx.stats = &stats;
+    ctx.origTotal = origTotal;
+    ctx.origCovered = origCovered;
+    ctx.origRemoved = origRemoved;
+    ctx.origCap = origCap;
+    ctx.detailBits = PruneLoadDetailBits(numbrushes);
+    if (ctx.detailBits)
+        qprintf("Collision Prune: loaded per-brush detail flags from .srf sidecar\n");
+    else
+        qprintf("Collision Prune: no matching .srf detail table; using shader heuristic\n");
+
+    startTime = omp_get_wtime();
+    if (numnodes > 0)
+        PruneWalkBspNode(&ctx, 0, 0);
+    else
+        PruneProcessBspLeaf(&ctx, 0, 0);
+    stats.elapsedSeconds = omp_get_wtime() - startTime;
+
+    newLeafBrushes = (int *)malloc((size_t)(numleafbrushes > 0 ? numleafbrushes : 1) * sizeof(int));
+    if (!newLeafBrushes)
+        Error("CollisionPruneBSP: out of memory");
+
+    writeIndex = 0;
+    for (i = 0; i < numleafs; i++)
+    {
+        dleaf_t *leaf = &dleafs[i];
+        int first = leaf->firstLeafBrush;
+        int count = leaf->numLeafBrushes;
+        int j;
+        int newFirst = writeIndex;
+        int newCount = 0;
+
+        if (first < 0 || count < 0 || first + count > numleafbrushes)
+            Error("CollisionPruneBSP: invalid leaf brush range in leaf %i", i);
+
+        for (j = 0; j < count; j++)
+        {
+            int refIndex = first + j;
+            if (ctx.removeRefs[refIndex])
+                continue;
+            newLeafBrushes[writeIndex++] = dleafbrushes[refIndex];
+            newCount++;
+        }
+        leaf->firstLeafBrush = newFirst;
+        leaf->numLeafBrushes = newCount;
+    }
+
+    free(dleafbrushes);
+    dleafbrushes = newLeafBrushes;
+    numleafbrushes = writeIndex;
+
+    _printf("--- OptimizeCollision ---\n");
+    if (verbose)
+    {
+        PruneReportStats(&stats, origTotal, origCovered,
+                         origRemoved, origCap);
+    }
+    else
+    {
+        _printf("%i collision fragments pruned (%i single-brush, %i union)\n",
+                stats.removedFragments, stats.removedSingle, stats.removedUnion);
+        if (stats.removeFailures > 0)
+            _printf("WARNING: %i fragment removals failed\n", stats.removeFailures);
+    }
+
+    for (i = 0; i < numbrushes; i++)
+    {
+        if (ctx.cache[i].brush)
+            FreeBrush(ctx.cache[i].brush);
+    }
+    free(ctx.cache);
+    free(ctx.removeRefs);
+    free(ctx.pathPlanes);
+    free(ctx.pathSides);
+    free(ctx.detailBits);
     free(origTotal);
     free(origCovered);
     free(origRemoved);
+    free(mapplanes);
+    mapplanes = NULL;
+    nummapplanes = 0;
+
+    WriteBSPFile(out);
 }
