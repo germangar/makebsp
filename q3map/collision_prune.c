@@ -4,9 +4,9 @@ Collision prune pass (Phase 2: remove single-brush-covered fragments).
 
 Self-contained post-BSP pass over final leaf brushlists. It checks whether
 detail solid collision fragments are entirely covered by other solid
-fragments in the same leaf. Fragments fully inside a single kept solid are
-unlinked from the leaf brushlist and freed. Union-covered fragments are only
-reported for now; they are retained.
+fragments in the same leaf. Fragments covered by a single kept solid or by
+the union of kept solids are unlinked from the leaf brushlist and freed.
+Union attempts that hit the residual piece cap are conservatively retained.
 
 Rendering, original brushes and the BSP tree are untouched. Only redundant
 leaf brush references are removed.
@@ -97,6 +97,8 @@ typedef struct
     int coveredSingle;
     int coveredUnion;
     int removedFragments;
+    int removedSingle;
+    int removedUnion;
     int removeFailures;
     int capAborts;
     int totalCandidateOriginals;
@@ -615,28 +617,27 @@ static void PruneProcessLeaf(node_t *node, pruneStats_t *stats,
         pruneFragment_t *cand = &cands[i];
         pruneCover_t cover = PruneTestCoverage(cand, kept, keptCount, stats);
 
-        if (cover == PRUNE_COVER_SINGLE)
+        if (cover == PRUNE_COVER_SINGLE || cover == PRUNE_COVER_UNION)
         {
             stats->coveredFragments++;
-            stats->coveredSingle++;
+            if (cover == PRUNE_COVER_SINGLE)
+                stats->coveredSingle++;
+            else
+                stats->coveredUnion++;
             if (cand->origId >= 0 && cand->origId < origCap)
                 origCovered[cand->origId]++;
             if (PruneRemoveLeafBrush(node, cand->brush))
             {
                 stats->removedFragments++;
+                if (cover == PRUNE_COVER_SINGLE)
+                    stats->removedSingle++;
+                else
+                    stats->removedUnion++;
                 if (cand->origId >= 0 && cand->origId < origCap)
                     origRemoved[cand->origId]++;
                 continue; // deleted; must not cover later candidates
             }
             stats->removeFailures++;
-        }
-        else if (cover == PRUNE_COVER_UNION)
-        {
-            // Union coverage is detected and reported but retained for now.
-            stats->coveredFragments++;
-            stats->coveredUnion++;
-            if (cand->origId >= 0 && cand->origId < origCap)
-                origCovered[cand->origId]++;
         }
 
         // Still present in the leaf, so it remains available as a coverer.
@@ -725,10 +726,11 @@ void CollisionPruneBrushes(node_t *headnode)
                 stats.coveredFragments,
                 100.0 * (double)stats.coveredFragments / (double)stats.candidateFragments,
                 stats.coveredSingle, stats.coveredUnion, stats.capAborts);
-        _printf("%6i fragments removed (single-brush), %i removal failures; leaf brush refs %i -> %i\n",
-                stats.removedFragments, stats.removeFailures,
-                stats.leafBrushRefs, stats.leafBrushRefs - stats.removedFragments);
-        _printf("%5i of %5i detail brushes fully removed (%.2f%%), %5i fully covered incl. union\n",
+        _printf("%6i fragments removed: %6i single-brush, %6i union, %i removal failures; leaf brush refs %i -> %i\n",
+                stats.removedFragments, stats.removedSingle, stats.removedUnion,
+                stats.removeFailures, stats.leafBrushRefs,
+                stats.leafBrushRefs - stats.removedFragments);
+        _printf("%5i of %5i detail brushes fully removed (%.2f%%), %5i fully covered\n",
                 stats.fullyRemovedOriginals, stats.totalCandidateOriginals,
                 stats.totalCandidateOriginals > 0
                     ? 100.0 * (double)stats.fullyRemovedOriginals /
