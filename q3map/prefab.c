@@ -467,7 +467,7 @@ static qboolean PrefabClassAllowed(const char *classname)
     static const char *allowed[] = {
         "func_group", "func_trisoup", "func_light", "func_trim", "_decal",
         "misc_model", "misc_decal", "misc_text_decal", "target_position",
-        "info_notnull", NULL
+        "info_notnull", "light", "lightJunior", NULL
     };
     int i;
     for (i = 0; allowed[i]; i++)
@@ -481,6 +481,20 @@ static qboolean PrefabClassIsBrushEntity(const char *classname)
     return (!strcmp(classname, "func_group") || !strcmp(classname, "func_trisoup") ||
             !strcmp(classname, "func_light") || !strcmp(classname, "func_trim") ||
             !strcmp(classname, "_decal"));
+}
+
+static qboolean PrefabClassIsLight(const char *classname)
+{
+    return (!strcmp(classname, "light") || !strcmp(classname, "lightJunior"));
+}
+
+// Player spawns (info_player_*) commonly ride along in map fragments copied
+// into prefabs. They are silently dropped like any disallowed class, just
+// without the warning spam.
+static qboolean PrefabClassIsPlayerSpawn(const char *classname)
+{
+    return (!strncmp(classname, "info_player", 11) &&
+            (classname[11] == '\0' || classname[11] == '_'));
 }
 
 static qboolean PrefabBrushIsAllCaulk(const bspbrush_t *b)
@@ -730,34 +744,45 @@ static void PrefabScaleLightLengthKeys(entity_t *ent, float s)
 // implicit identity orientation is rotated by the outer rotation (needed for
 // point decals/markers whose default facing must follow the prefab). Brush
 // entities whose orientation is derived from geometry (func_light/_decal)
-// must pass false.
+// must pass false. When convertAngle is false, a yaw-only `angle` is left
+// untouched (light entities: makelight ignores `angle`, and materializing
+// `angles` would turn a point light into a spotlight).
 static void PrefabRotateDirectionalKeys(entity_t *ent, const float lOuter[3][3],
                                         qboolean rotateDir, qboolean defaultIdentity,
+                                        qboolean convertAngle,
                                         const char *source)
 {
+    static const char *dirKeys[] = { "dir", "sun_dir" };
     qboolean haveAngles = (ValueForKey(ent, "angles")[0] != 0);
     qboolean haveAngle = (ValueForKey(ent, "angle")[0] != 0);
     qboolean identity = PrefabMatrixIsIdentity(lOuter);
+    int dk;
 
     (void)source;
 
-    if (rotateDir && identity == qfalse && ValueForKey(ent, "dir")[0])
+    if (rotateDir && identity == qfalse)
     {
-        vec3_t d, r;
-        char buf[128];
-        GetVectorForKey(ent, "dir", d);
-        PrefabRotateVector(lOuter, d, r);
-        if (VectorNormalize(r, r) > 0.0f)
+        for (dk = 0; dk < 2; dk++)
         {
-            PrefabFormatVector(buf, sizeof(buf), r);
-            SetKeyValue(ent, "dir", buf);
+            if (ValueForKey(ent, dirKeys[dk])[0])
+            {
+                vec3_t d, r;
+                char buf[128];
+                GetVectorForKey(ent, dirKeys[dk], d);
+                PrefabRotateVector(lOuter, d, r);
+                if (VectorNormalize(r, r) > 0.0f)
+                {
+                    PrefabFormatVector(buf, sizeof(buf), r);
+                    SetKeyValue(ent, dirKeys[dk], buf);
+                }
+            }
         }
     }
 
     if (identity)
         return;
 
-    if (haveAngles || haveAngle || defaultIdentity)
+    if (haveAngles || (convertAngle && haveAngle) || defaultIdentity)
     {
         float lInner[3][3], lTotal[3][3];
         vec3_t anglesInner, anglesOut;
@@ -774,7 +799,7 @@ static void PrefabRotateDirectionalKeys(entity_t *ent, const float lOuter[3][3],
         PrefabWorldMatrixToAngles(lTotal, anglesOut);
         PrefabFormatVector(buf, sizeof(buf), anglesOut);
         SetKeyValue(ent, "angles", buf);
-        if (haveAngle)
+        if (convertAngle && haveAngle)
             RemoveKeyValue(ent, "angle");
     }
 }
@@ -1114,7 +1139,7 @@ static void PrefabTransformBrushEntity(entity_t *ent, const char *classname,
     {
         if (fabsf(t->scale - 1.0f) > 1e-9f)
             PrefabScaleLightLengthKeys(ent, t->scale);
-        PrefabRotateDirectionalKeys(ent, t->r, qtrue, qfalse, source);
+        PrefabRotateDirectionalKeys(ent, t->r, qtrue, qfalse, qtrue, source);
     }
     else if (!strcmp(classname, "_decal"))
     {
@@ -1124,7 +1149,7 @@ static void PrefabTransformBrushEntity(entity_t *ent, const char *classname,
             PrefabScaleKey(ent, "depth", t->scale);
             PrefabScaleKey(ent, "patchSubdivision", t->scale);
         }
-        PrefabRotateDirectionalKeys(ent, t->r, qfalse, qfalse, source);
+        PrefabRotateDirectionalKeys(ent, t->r, qfalse, qfalse, qtrue, source);
     }
 }
 
@@ -1143,7 +1168,34 @@ static void PrefabTransformPointEntity(entity_t *ent, const prefabTransform_t *t
     SetKeyValue(ent, "origin", buf);
     VectorCopy(newo, ent->origin);
 
-    PrefabRotateDirectionalKeys(ent, t->r, qfalse, qtrue, source);
+    PrefabRotateDirectionalKeys(ent, t->r, qfalse, qtrue, qtrue, source);
+}
+
+// Light entities: origin transforms like other point entities, and existing
+// orientation keys rotate in place (`target` naming is handled by the
+// generic namespace pass, so spot/sun aiming at an internal marker just
+// works). No orientation is ever invented: makelight treats any `angles`
+// key as a spotlight, so a plain point light must not gain one, and the
+// yaw-only `angle` key (ignored by makelight) is never converted.
+static void PrefabTransformLightEntity(entity_t *ent, const prefabTransform_t *t,
+                                       const char *source)
+{
+    vec3_t o, ro, newo;
+    char buf[128];
+
+    VectorCopy(ent->origin, o);
+    PrefabRotateVector(t->r, o, ro);
+    VectorScale(ro, t->scale, ro);
+    VectorAdd(ro, t->origin, newo);
+
+    PrefabFormatVector(buf, sizeof(buf), newo);
+    SetKeyValue(ent, "origin", buf);
+    VectorCopy(newo, ent->origin);
+
+    PrefabRotateDirectionalKeys(ent, t->r, qtrue, qfalse, qfalse, source);
+
+    if (fabsf(t->scale - 1.0f) > 1e-9f)
+        PrefabScaleLightLengthKeys(ent, t->scale);
 }
 
 //============================================================================
@@ -1411,7 +1463,11 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
 
         if (!PrefabClassAllowed(cn))
         {
-            if (!strcmp(cn, "misc_prefab"))
+            if (PrefabClassIsPlayerSpawn(cn))
+            {
+                // Silent: spawns in copied map fragments are routine noise.
+            }
+            else if (!strcmp(cn, "misc_prefab"))
                 _printf("WARNING: prefab '%s': nested misc_prefab is not supported; skipping\n", resolved);
             else
                 _printf("WARNING: prefab '%s': skipping disallowed entity class '%s'\n", resolved, cn);
@@ -1455,6 +1511,17 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
                 continue;
             }
         }
+        else if (PrefabClassIsLight(cn))
+        {
+            // Lights are point entities; geometry on one is malformed and
+            // would not be transformed by the light path.
+            if (ent->brushes || ent->patches)
+            {
+                _printf("WARNING: prefab '%s': skipping %s with geometry\n", resolved, cn);
+                PrefabDiscardEntity(ent);
+                continue;
+            }
+        }
 
         if (PrefabClassIsBrushEntity(cn))
             PrefabPruneBrushes(ent);
@@ -1480,6 +1547,10 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
         else if (PrefabClassIsBrushEntity(cn))
         {
             PrefabTransformBrushEntity(ent, cn, &outer, resolved);
+        }
+        else if (PrefabClassIsLight(cn))
+        {
+            PrefabTransformLightEntity(ent, &outer, resolved);
         }
         else
         {

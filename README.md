@@ -160,7 +160,7 @@ Decal authoring and surface projections have been extensively overhauled and mod
 Prefab `.map` files can be placed directly in the host map and are expanded into ordinary map content at compile time, before the normal `_decal`, `func_trim`, `func_light`, `func_trisoup`/`func_group`. There is no separate prefab format in the compiled BSP: the imported brushes, patches, models, lights, and decals compile exactly as if they had been authored in the host map.
 - **Instance Isolation:** Target names are namespaced per instance, so repeated placements never collide with the host map or with each other..
 - **Prefab-Level Modifiers:** The `nosolid` and `forcedetail` keys apply non solid and/or detail behavior to the whole instance, and the `vertexcolor` key tints every vertexcolor-capable entity inside the prefab.
-- **Supported Content:** `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, and `info_notnull`.
+- **Supported Content:** `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, `info_notnull`, and `light`/`lightJunior`.
 
 ---
 
@@ -386,7 +386,7 @@ Places another `.map` file (a prefab) into the host map. The prefab is expanded 
 
 **Import rules**
 - **Format**: Prefabs must be in Brush Primitives format. Legacy-format prefabs are skipped with a warning (re-save the prefab in the editor's Brush Primitives mode). A missing, malformed, or unparsable prefab is skipped with a warning and never aborts the host compile.
-- **Supported entities**: `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, `info_notnull`, plus the prefab's loose worldspawn brushes and patches. Everything else — lights, movers, items, player spawns, portals, `func_terrain`/`terrainDef`, nested `misc_prefab`, and unknown classes — is skipped with a warning.
+- **Supported entities**: `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, `info_notnull`, and `light`/`lightJunior`, plus the prefab's loose worldspawn brushes and patches. Everything else — movers, items, portals, `func_terrain`/`terrainDef`, nested `misc_prefab`, and unknown classes — is skipped with a warning; player spawns (`info_player_*`) are skipped silently, since they routinely ride along in copied map fragments.
 - **Worldspawn isolation**: All prefab worldspawn keys are discarded; host worldspawn settings always win.
 - **Namespacing**: Internal `targetname`/`target` and group names (`modelgroup`, `decalgroup`, `smoothgroup`) are rewritten per instance so repeated placements stay independent.
 - **Pruning**: All-caulk brushes and any brush with a fog face are dropped on import; patches and mis_models are always kept.
