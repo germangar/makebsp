@@ -7,6 +7,7 @@ right after the host .map has been parsed, before any normal processing.
 ===========================================================================
 */
 #include "qbsp.h"
+#include "map_export.h"
 #include <setjmp.h>
 
 // True only while a prefab source is being parsed. Checked by map.c's
@@ -1202,15 +1203,44 @@ static void PrefabTransformLightEntity(entity_t *ent, const prefabTransform_t *t
 // Entity range helpers
 //============================================================================
 
-static qboolean PrefabRangeHasGeometry(int start, int end)
+static void PrefabConvertBrushesToBrushPrimitives(int start, int end)
 {
-    int i;
+    int i, j;
+    bspbrush_t *b;
+
     for (i = start; i < end; i++)
     {
-        if (entities[i].brushes || entities[i].patches)
-            return qtrue;
+        for (b = entities[i].brushes; b; b = b->next)
+        {
+            for (j = 0; j < b->numsides; j++)
+            {
+                side_t *s = &b->sides[j];
+                if (s->bevel || s->backSide || !s->shaderInfo)
+                    continue;
+                ConvertLegacySideToBrushPrimitives(s);
+            }
+        }
     }
-    return qfalse;
+}
+
+static void PrefabConvertBrushesToLegacy(int start, int end)
+{
+    int i, j;
+    bspbrush_t *b;
+
+    for (i = start; i < end; i++)
+    {
+        for (b = entities[i].brushes; b; b = b->next)
+        {
+            for (j = 0; j < b->numsides; j++)
+            {
+                side_t *s = &b->sides[j];
+                if (s->bevel || s->backSide || !s->shaderInfo)
+                    continue;
+                ConvertBrushPrimitiveSideToLegacy(s);
+            }
+        }
+    }
 }
 
 //============================================================================
@@ -1532,25 +1562,12 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
         return;
     }
 
-    // Format gates.
+    // Normalize legacy prefab brushes into Brush Primitives before any
+    // pruning/transforms. The prefab transform helpers operate on side->texMat;
+    // sides are converted back to legacy vecs at the end if the host is legacy.
     if (g_bBrushPrimit == BPRIMIT_OLDBRUSHES)
-    {
-        _printf("WARNING: prefab '%s': legacy brush format is not supported (use Brush Primitives); skipping instance\n",
-                resolved);
-        PrefabRollbackRange(prefabStart, prefabEnd, savedPatches, savedIndexed);
-        g_bBrushPrimit = hostFormat;
-        free(buf);
-        return;
-    }
-    if (hostFormat == BPRIMIT_OLDBRUSHES && PrefabRangeHasGeometry(prefabStart, prefabEnd))
-    {
-        _printf("WARNING: prefab '%s': host map uses legacy brush format; skipping prefab with geometry\n",
-                resolved);
-        PrefabRollbackRange(prefabStart, prefabEnd, savedPatches, savedIndexed);
-        g_bBrushPrimit = hostFormat;
-        free(buf);
-        return;
-    }
+        PrefabConvertBrushesToBrushPrimitives(prefabStart, prefabEnd);
+    g_bBrushPrimit = BPRIMIT_NEWBRUSHES;
 
     // Build outer transform from the host misc_prefab entity.
     PrefabBuildOuterTransform(hostPrefab, &outer);
@@ -1741,6 +1758,11 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
     for (i = kept; i < prefabEnd; i++)
         memset(&entities[i], 0, sizeof(entity_t));
     num_entities = kept;
+
+    // Legacy host maps compile with side->vecs throughout; convert the kept
+    // prefab sides to legacy representation after all transforms.
+    if (hostFormat == BPRIMIT_OLDBRUSHES)
+        PrefabConvertBrushesToLegacy(prefabStart, kept);
 
     // If host had no brush format yet and prefab supplied brushes, adopt
     // Brush Primitives globally.
