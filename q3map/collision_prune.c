@@ -1131,6 +1131,7 @@ void CollisionPruneBSP(void)
     dleafbrushes = newLeafBrushes;
     numleafbrushes = writeIndex;
 
+    _printf("\n");
     _printf("--- OptimizeCollision ---\n");
     if (verbose)
     {

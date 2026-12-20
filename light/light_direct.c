@@ -48,10 +48,10 @@ double c_traceSeconds;             // profiling: cumulative wall time inside Tra
 // valid and pinpoints the stage if a violation ever appears.
 void PrintTicketSummary(const char *stageTag)
 {
-    _printf("%s tickets: generated=%lld submitted=%lld dropped=%lld groups=%lld flushes=%lld blocked=%lld contributed=%lld rejected=%lld\n",
+    qprintf("%s tickets: generated=%lld submitted=%lld dropped=%lld groups=%lld flushes=%lld blocked=%lld contributed=%lld rejected=%lld\n",
             stageTag, c_ticketsGenerated, c_ticketsSubmitted, c_ticketsDropped, c_ticketGroups, c_ticketFlushes,
             c_ticketsBlocked, c_ticketsContributed, c_ticketsRejected);
-    _printf("%s BSP probes: pointInSolid=%lld boxInSolid=%lld boxInOpaqueDetail=%lld traceTime=%.1fs\n",
+    qprintf("%s BSP probes: pointInSolid=%lld boxInSolid=%lld boxInOpaqueDetail=%lld traceTime=%.1fs\n",
             stageTag, c_pointInSolidCalls, c_boxInSolidCalls, c_boxInOpaqueDetailCalls, c_traceSeconds);
     if (c_ticketsSubmitted + c_ticketsDropped != c_ticketsGenerated ||
         c_ticketsBlocked + c_ticketsContributed + c_ticketsRejected != c_ticketsSubmitted)
@@ -2207,7 +2207,7 @@ static void AllocateSupersampleGeometryCache(void)
         c_ssCacheBytesAllocated += (long long)bytes;
     }
 
-    _printf("Supersample geometry cache: surfaces=%lld records=%lld bytes=%.1f MiB (budget %.0f MiB, skipped=%lld allocFailed=%lld)\n",
+    qprintf("Supersample geometry cache: surfaces=%lld records=%lld bytes=%.1f MiB (budget %.0f MiB, skipped=%lld allocFailed=%lld)\n",
             c_ssCacheSurfacesAllocated, c_ssCacheRecordsAllocated,
             (double)c_ssCacheBytesAllocated / (1024.0 * 1024.0),
             (double)SUPERSAMPLE_CACHE_BUDGET_BYTES / (1024.0 * 1024.0),
@@ -4143,7 +4143,7 @@ void LightWorld(void)
 
     // Phase 11: report optional supersample-cache usage, then release it
     // before radiosity/ambient allocate their large buffers.
-    _printf("Supersample cache: hits=%lld invalid=%lld fallbacks=%lld metadataWarnings=%lld\n",
+    qprintf("Supersample cache: hits=%lld invalid=%lld fallbacks=%lld metadataWarnings=%lld\n",
             c_ssCacheHits, c_ssCacheInvalid, c_ssCacheFallbacks,
             c_ssCacheMetadataWarnings);
     FreeSupersampleGeometryCache();

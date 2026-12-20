@@ -878,10 +878,6 @@ static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
             mrEdgePathFree(holeEdges);
         }
     }
-    else
-    {
-        _printf("  hole fill skipped for surface collision (%s)\n", debugName);
-    }
 
     /* Verify holes after filling */
     const MRMeshTopology *topo = mrMeshTopology(mesh);
@@ -927,7 +923,7 @@ static MRMesh *HealAndDecimateMesh(float *verts, int numVerts,
         double postArea;
         MeasureMRMesh(mesh, &postTris, &postArea);
 
-        _printf("  decimated collision (%s): %i -> %i tris (deleted %i verts / %i faces, error %.2f)\n",
+        qprintf("  decimated collision (%s): %i -> %i tris (deleted %i verts / %i faces, error %.2f)\n",
                 debugName, rawTris, postTris, res.vertsDeleted, res.facesDeleted,
                 res.errorIntroduced);
     }

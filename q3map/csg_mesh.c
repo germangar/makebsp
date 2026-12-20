@@ -57,7 +57,7 @@ static void TrimLogMesh(modelInstance_t *inst, int j, miscModelMesh_t *mm, const
     c_trimZeroColors  += zc;
     c_trimZeroUVs     += zu;
 
-    _printf("  func_trim[%s]: mesh %d/%d of %s geom-digest=%08x verts=%d idx=%d zero(nrm/rgba/uv)=%d/%d/%d\n",
+    qprintf("  func_trim[%s]: mesh %d/%d of %s geom-digest=%08x verts=%d idx=%d zero(nrm/rgba/uv)=%d/%d/%d\n",
         path, j+1, inst->numMeshes, inst->modelName, digest, mm->numVerts, mm->numIndices, zn, zc, zu);
 }
 
@@ -177,7 +177,7 @@ void PerformMeshCSG(int startInst, int endInst) {
                 mm->hasOriginalUVs = qfalse;
                 c_trimTrimmedAway++;
                 TrimLogMesh(inst, j, mm, "trimmed-away");
-                _printf("  func_trim: mesh %d of %s completely trimmed away\n", j, inst->modelName);
+                qprintf("  func_trim: mesh %d of %s completely trimmed away\n", j, inst->modelName);
                 continue;
             }
 
@@ -212,7 +212,7 @@ void PerformMeshCSG(int startInst, int endInst) {
             }
 
             if (newNumVerts == mm->numVerts)
-                _printf("  func_trim: mesh %d/%d of %s changed with equal vertex counts (was silently discarded before)\n",
+                qprintf("  func_trim: mesh %d/%d of %s changed with equal vertex counts (was silently discarded before)\n",
                     j+1, inst->numMeshes, inst->modelName);
             // Step 10: Recompute AABB for updated mesh
             vec3_t newMins, newMaxs;
@@ -236,7 +236,7 @@ void PerformMeshCSG(int startInst, int endInst) {
             mm->hasOriginalUVs = qfalse;  // Force xatlas lightmap regeneration
 
             if (newNumVerts != oldNumVerts || newNumIndices != oldNumIndices) {
-            _printf("  func_trim: mesh %d/%d of %s (%d tris -> %d tris)\n",
+            qprintf("  func_trim: mesh %d/%d of %s (%d tris -> %d tris)\n",
                 j+1, inst->numMeshes, inst->modelName,
                 oldNumIndices / 3, newNumIndices / 3);
             }
@@ -246,10 +246,14 @@ void PerformMeshCSG(int startInst, int endInst) {
     }
 
     // Phase 0 instrumentation summary (print-only; deterministic across runs)
-    _printf("func_trim summary: applied=%d no-change=%d trimmed-away=%d\n",
+    qprintf("func_trim summary: applied=%d no-change=%d trimmed-away=%d\n",
         c_trimApplied, c_trimNoChange, c_trimTrimmedAway);
-    _printf("func_trim zero-attribute KPIs: normals=%d colors=%d uvs=%d\n",
+    qprintf("func_trim zero-attribute KPIs: normals=%d colors=%d uvs=%d\n",
         c_trimZeroNormals, c_trimZeroColors, c_trimZeroUVs);
+    {
+        int trimmedMeshes = c_trimApplied + c_trimTrimmedAway;
+        _printf("Trimmed %i mesh%s.\n", trimmedMeshes, trimmedMeshes == 1 ? "" : "es");
+    }
 }
 
 void PerformMeshDecimation(int startInst, int endInst)

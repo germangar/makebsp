@@ -679,6 +679,7 @@ void CreateSurfaceLights(void)
                 familyCutoff, familyReach, familyCount);
     }
 
+    _printf("%5i point lights\n", numPointLights);
     _printf("%5i light emitting surfaces\n", c_lightSurfaces);
 }
 
@@ -978,8 +979,8 @@ void CreateEntityLights(void)
             e2 = FindTargetEntity(target);
             if (!e2)
             {
-                _printf("WARNING: light at (%i %i %i) has missing target\n",
-                        (int)dl->origin[0], (int)dl->origin[1], (int)dl->origin[2]);
+                _printf("WARNING: light at (%i %i %i) has missing target with name: %s.\n",
+                        (int)dl->origin[0], (int)dl->origin[1], (int)dl->origin[2], target);
             }
             else
             {
@@ -2072,7 +2073,7 @@ static void PrintLightDigest(const char *stageTag)
         digest = LightDigestAddFNV1a(digest, gridData32,
                                      (size_t)numGridPoints * sizeof(*gridData32));
 
-    _printf("light digest=%08x%s traces=%lld masks: alpha=%08x unreach=%08x grid=%08x [%s]\n",
+    qprintf("light digest=%08x%s traces=%lld masks: alpha=%08x unreach=%08x grid=%08x [%s]\n",
             digest,
             deluxeFloats ? "" : " (no deluxe buffers)",
             c_totalTrace,
@@ -2254,8 +2255,11 @@ void LightMain(void)
     _printf("--- Sun Status ---\n");
     _printf("hasSun: %s\n", hasSun ? "true" : "false");
     _printf("numSkyBrushes: %i\n", numSkyBrushes);
-    _printf("sunLight: {%f, %f, %f}\n", sunLight[0], sunLight[1], sunLight[2]);
-    _printf("sunDirection: {%f, %f, %f}\n", sunDirection[0], sunDirection[1], sunDirection[2]);
+    if (hasSun)
+    {
+        qprintf("sunLight: {%f, %f, %f}\n", sunLight[0], sunLight[1], sunLight[2]);
+        qprintf("sunDirection: {%f, %f, %f}\n", sunDirection[0], sunDirection[1], sunDirection[2]);
+    }
 
     // count total lights
     numLights = 0;
@@ -2263,7 +2267,6 @@ void LightMain(void)
     {
         numLights++;
     }
-    _printf("%5i point lights\n", numPointLights);
     _printf("%5i area lights\n", numAreaLights);
 
     InitTrace();

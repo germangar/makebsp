@@ -180,8 +180,6 @@ void mrTrimMiscModelMesh(
     if ( cMappingWarnings > 0 )
         printf("WARNING: mrTrim: %d split-callbacks, %d splits, %d MAPPING CHECK FAILURES\n",
             cCallbacks, cSplits, cMappingWarnings);
-    else
-        printf("  mrTrim: mesh callbacks=%d splits=%d\n", cCallbacks, cSplits);
 
     MR::VertMap outVmap;
     mesh.pack( (MR::FaceMap*)nullptr, &outVmap );

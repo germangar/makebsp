@@ -1393,8 +1393,6 @@ qboolean ParseMapEntity(void)
             {
                 if (g_bBrushPrimit == BPRIMIT_OLDBRUSHES)
                     Error("old brush format not allowed in new brush format map");
-                if (g_bBrushPrimit == BPRIMIT_UNDEFINED)
-                    _printf("Map format: Brush Primitives\n");
                 g_bBrushPrimit = BPRIMIT_NEWBRUSHES;
                 // parse brush primitive
                 ParseBrush();

@@ -367,11 +367,20 @@ static void LoadShaderImage(shaderInfo_t *si)
     }
 
     // couldn't load anything
-    _printf("WARNING: Missing image for material: %s\n", si->shader);
-    if (si->materialImage[0] && strcmp(si->materialImage, si->shader) != 0) {
-        _printf("  -> Looked for texture images: '%s' and '%s'\n", si->materialImage, si->shader);
-    } else {
-        _printf("  -> Looked for texture image: '%s'\n", si->shader);
+    // tag_light is a special misc_model marker (light entity source), never a
+    // real texture: only report it in verbose mode. Genuinely missing images
+    // still warn normally.
+    {
+        qboolean isTagLight = !Q_stricmp(si->shader, "tag_light") ||
+                              !Q_stricmp(si->shader, "textures/tag_light");
+        void (*printFn)(const char *, ...) = isTagLight ? qprintf : _printf;
+
+        printFn("WARNING: Missing image for material: %s\n", si->shader);
+        if (si->materialImage[0] && strcmp(si->materialImage, si->shader) != 0) {
+            printFn("  -> Looked for texture images: '%s' and '%s'\n", si->materialImage, si->shader);
+        } else {
+            printFn("  -> Looked for texture image: '%s'\n", si->shader);
+        }
     }
 
     si->color[0] = 0.5f;
