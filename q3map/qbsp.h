@@ -178,6 +178,8 @@ typedef struct drawsurf_s
     qboolean planarDerived; // true for atomic trisoups merged from planar surfaces (e.g. bevels)
     qboolean isPlanar;      // true if this trisoup was derived from flat coplanar surface(s)
     qboolean patchDerived;  // true if tessellated from a Bezier patch (has indexed triangles, no side/mapBrush)
+    qboolean nolightmapTrisoup; // func_trisoup brush / cooked-patch origin: eligible for no-lightmap merge bypass
+    qboolean decimatePlanarBlocked; // merged with non-planar-derived geometry: skip planar-only decimation
 
     int entityNum; // -1 = worldspawn; set for patches derived from named entities
 
@@ -659,7 +661,9 @@ extern qboolean nodecimateplanar;
 // tjunction.c
 void FixTJunctions(entity_t *e);
 qboolean IsEdgeSharingCandidate(mapDrawSurface_t *ds);
-void InsertCollinearVertices(entity_t *e, float minDot, float maxDot, int targetEntityNum);
+qboolean IsTrisoupEdgeCandidate(mapDrawSurface_t *ds);
+void InsertCollinearVertices(entity_t *e, float minDot, float maxDot, int targetEntityNum,
+                             qboolean allowNoLightmap);
 qboolean VectorsNearEqual(const vec3_t a, const vec3_t b, float epsilon);
 
 // func_trisoup.c

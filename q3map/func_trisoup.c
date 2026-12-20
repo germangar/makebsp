@@ -209,6 +209,7 @@ static qboolean CookPatchIntoTrisoup(mapDrawSurface_t *ds, float subdivide,
     // the single complete list.
     InheritSurfaceProperties(newDs, ds);
     newDs->isHalo = ds->isHalo;
+    newDs->nolightmapTrisoup = qtrue;
 
     // 5. Copy tessellated vertex data
     newDs->numVerts = numVerts;
@@ -438,7 +439,7 @@ static void PromoteBrushesToAtomicTrisoups(int entNum)
     {
         mapDrawSurface_t *ds = &mapDrawSurfs[i];
         if (ds->mapBrush == NULL || ds->mapBrush->entitynum != entNum) continue;
-        if (!IsEdgeSharingCandidate(ds)) continue;
+        if (!IsTrisoupEdgeCandidate(ds)) continue;
 
         // Triangulate flat N-gon into a CCW triangle fan
         int numTris = ds->numVerts - 2;
@@ -455,6 +456,7 @@ static void PromoteBrushesToAtomicTrisoups(int entNum)
 
         ds->miscModel = qtrue;
         ds->planarDerived = qtrue;
+        ds->nolightmapTrisoup = qtrue;
     }
 }
 
@@ -469,7 +471,7 @@ static void SmoothTrisoupNormalsByShadeAngle(int entNum)
     vec3_t *faceNormals = calloc(numMapDrawSurfs, sizeof(vec3_t));
     for (int i = 0; i < numMapDrawSurfs; i++) {
         mapDrawSurface_t *ds = &mapDrawSurfs[i];
-        if (ds->mapBrush != NULL && ds->mapBrush->entitynum == entNum && IsEdgeSharingCandidate(ds))
+        if (ds->mapBrush != NULL && ds->mapBrush->entitynum == entNum && IsTrisoupEdgeCandidate(ds))
             VectorCopy(mapplanes[ds->side->planenum].normal, faceNormals[i]);
     }
  
@@ -477,7 +479,7 @@ static void SmoothTrisoupNormalsByShadeAngle(int entNum)
     {
         mapDrawSurface_t *dsA = &mapDrawSurfs[i];
         
-        qboolean isBrushFace  = (dsA->mapBrush && dsA->mapBrush->entitynum == entNum && IsEdgeSharingCandidate(dsA));
+        qboolean isBrushFace  = (dsA->mapBrush && dsA->mapBrush->entitynum == entNum && IsTrisoupEdgeCandidate(dsA));
         qboolean isPatchTri   = (dsA->patchDerived && dsA->entityNum == entNum);
         if (!isBrushFace && !isPatchTri) continue;
 
@@ -501,7 +503,7 @@ static void SmoothTrisoupNormalsByShadeAngle(int entNum)
             for (int j = 0; j < numMapDrawSurfs && contactCount < MAX_SHARED_FACES; j++)
             {
                 mapDrawSurface_t *dsB = &mapDrawSurfs[j];
-                qboolean bIsBrush = (dsB->mapBrush && dsB->mapBrush->entitynum == entNum && IsEdgeSharingCandidate(dsB));
+                qboolean bIsBrush = (dsB->mapBrush && dsB->mapBrush->entitynum == entNum && IsTrisoupEdgeCandidate(dsB));
                 qboolean bIsPatch = (dsB->patchDerived && dsB->entityNum == entNum);
                 if (!bIsBrush && !bIsPatch) continue;
 
@@ -589,7 +591,7 @@ void ProcessFuncTrisoup(int entNum)
     PromotePatchesToTrisoups(entNum);
 
     // 2. Sew up collinear vertices across all angles (-1.0 to 1.0) along original brush edges
-    InsertCollinearVertices(&entities[0], -1.0f, 1.0f, entNum);
+    InsertCollinearVertices(&entities[0], -1.0f, 1.0f, entNum, qtrue);
 
     // 3. Smooth normals using Transitive Closure sets
     SmoothTrisoupNormalsByShadeAngle(entNum);

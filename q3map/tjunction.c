@@ -30,6 +30,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 static int s_bevelBaseDrawSurfs = 0;
 
+static qboolean TrisoupNoLightmapBypass(const mapDrawSurface_t *ds);
+
 qboolean VectorsNearEqual(const vec3_t a, const vec3_t b, float epsilon)
 {
     return (fabs(a[0] - b[0]) < epsilon && fabs(a[1] - b[1]) < epsilon && fabs(a[2] - b[2]) < epsilon);
@@ -630,13 +632,30 @@ void FixTJunctions(entity_t *ent)
     qprintf("%6i rotated orders\n", c_rotate);
     qprintf("%6i can't order\n", c_cant);
 }
-qboolean IsEdgeSharingCandidate(mapDrawSurface_t *ds)
+static qboolean IsEdgeSharingCandidateEx(const mapDrawSurface_t *ds, qboolean allowNoLightmap)
 {
     if (ds->numVerts <= 0 || ds->side == NULL) return qfalse;
     if (ds->patch || ds->miscModel || ds->flareSurface || ds->isDecal) return qfalse;
-    if (ds->shaderInfo && (ds->shaderInfo->surfaceFlags & (SURF_NODRAW | SURF_SKY | SURF_NOLIGHTMAP))) return qfalse;
+
+    int rejectFlags = SURF_NODRAW | SURF_SKY;
+    if (!allowNoLightmap)
+        rejectFlags |= SURF_NOLIGHTMAP;
+    if (ds->shaderInfo && (ds->shaderInfo->surfaceFlags & rejectFlags)) return qfalse;
     if (ds->shaderInfo && (ds->shaderInfo->contents & (CONTENTS_WATER | CONTENTS_LAVA | CONTENTS_SLIME | CONTENTS_FOG))) return qfalse;
     return qtrue;
+}
+
+qboolean IsEdgeSharingCandidate(mapDrawSurface_t *ds)
+{
+    return IsEdgeSharingCandidateEx(ds, qfalse);
+}
+
+// func_trisoup-local variant: admits SURF_NOLIGHTMAP brush faces while
+// still filtering nodraw, sky and fog/liquid contents. Never use this for
+// bevel/chop candidate checks.
+qboolean IsTrisoupEdgeCandidate(mapDrawSurface_t *ds)
+{
+    return IsEdgeSharingCandidateEx(ds, qtrue);
 }
 
 static int ClassifySurfaceSide(const mapDrawSurface_t *ds, const vec3_t normal, float dist)
@@ -1113,9 +1132,12 @@ static void InsertVertexIntoDrawSurf(mapDrawSurface_t *ds, int insertIdx, const 
 InsertCollinearVertices
 ================
 */
-void InsertCollinearVertices(entity_t *e, float minDot, float maxDot, int targetEntityNum)
+void InsertCollinearVertices(entity_t *e, float minDot, float maxDot, int targetEntityNum,
+                             qboolean allowNoLightmap)
 {
     int i, j, v, w;
+    qboolean (*candidateFn)(mapDrawSurface_t *) =
+        allowNoLightmap ? IsTrisoupEdgeCandidate : IsEdgeSharingCandidate;
 
     qprintf("----- InsertCollinearVertices -----\n");
 
@@ -1126,7 +1148,7 @@ void InsertCollinearVertices(entity_t *e, float minDot, float maxDot, int target
         {
             if (dsA->mapBrush == NULL || dsA->mapBrush->entitynum != targetEntityNum) continue;
         }
-        if (!IsEdgeSharingCandidate(dsA)) continue;
+        if (!candidateFn(dsA)) continue;
 
         for (j = i + 1; j < numMapDrawSurfs; j++)
         {
@@ -1135,7 +1157,7 @@ void InsertCollinearVertices(entity_t *e, float minDot, float maxDot, int target
             {
                 if (dsB->mapBrush == NULL || dsB->mapBrush->entitynum != targetEntityNum) continue;
             }
-            if (!IsEdgeSharingCandidate(dsB)) continue;
+            if (!candidateFn(dsB)) continue;
 
             qboolean transA = (dsA->shaderInfo && (dsA->shaderInfo->contents & CONTENTS_TRANSLUCENT)) ? qtrue : qfalse;
             qboolean transB = (dsB->shaderInfo && (dsB->shaderInfo->contents & CONTENTS_TRANSLUCENT)) ? qtrue : qfalse;
@@ -1282,7 +1304,7 @@ void BevelSurfaceEdges(entity_t *e)
     
     qprintf("----- BevelSurfaceEdges (V3: Normal Bending) -----\n");
     if (!verbose && entity_num == 0) _printf("BevelSurfaceEdges\n");
-    InsertCollinearVertices(e, -0.866f, 0.866f, -1);
+    InsertCollinearVertices(e, -0.866f, 0.866f, -1, qfalse);
     BuildSurfaceAdjacencyGraph(e);
     numBaseDrawSurfs = numMapDrawSurfs;
     s_bevelBaseDrawSurfs = numBaseDrawSurfs;
@@ -1788,6 +1810,10 @@ void MergeParentedTrisoups(entity_t *e)
         mapDrawSurface_t *dsA = &mapDrawSurfs[i];
         if (!dsA->planarDerived || !dsA->miscModel || dsA->numVerts <= 0)
             continue;
+        // func_trisoup no-lightmap surfaces were not beveled; handle them
+        // solely in MergeAdjacentTrisoups (with its full gates and no fixed caps).
+        if (TrisoupNoLightmapBypass(dsA))
+            continue;
 
         int *component = malloc(game->maxMapDrawSurfs * sizeof(int));
         int numComponent = 0;
@@ -1807,6 +1833,8 @@ void MergeParentedTrisoups(entity_t *e)
 
                 mapDrawSurface_t *dsB = &mapDrawSurfs[j];
                 if (!dsB->planarDerived || !dsB->miscModel || dsB->numVerts <= 0)
+                    continue;
+                if (TrisoupNoLightmapBypass(dsB))
                     continue;
 
                 if (currDs->planeNum != dsB->planeNum || currDs->shaderInfo != dsB->shaderInfo)
@@ -1994,6 +2022,64 @@ static qboolean SurfacesTouchLoosely(const mapDrawSurface_t *dsA, const mapDrawS
 
 /*
 ==================
+TrisoupNoLightmapBypass
+
+True for func_trisoup brush / cooked-patch trisoups whose shader has no
+lightmap. These surfaces have no lightmap chart, so MergeAdjacentTrisoups
+must not apply lightmap-packing budgets to them, and GenerateTrisoupUVs
+skips xatlas for them. Unflagged no-lightmap trisoups (misc_model, terrain,
+shader-subdivision children, etc.) keep the existing budget/xatlas behavior.
+==================
+*/
+static qboolean TrisoupNoLightmapBypass(const mapDrawSurface_t *ds)
+{
+    return (ds->nolightmapTrisoup && ds->shaderInfo &&
+            (ds->shaderInfo->surfaceFlags & SURF_NOLIGHTMAP)) ? qtrue : qfalse;
+}
+
+static qboolean TrisoupFloatPropMatches(float a, float b)
+{
+    return fabsf(a - b) <= 0.001f;
+}
+
+/*
+==================
+TrisoupSidecarPropsMatch
+
+A merge keeps only dsA's per-surface metadata (the .srf sidecar slot is
+written from the surviving surface). For flagged no-lightmap merges,
+require all remaining extraSurface_t fields to match so unbounded merges
+cannot silently discard another surface's shadow/emission/lighting settings.
+==================
+*/
+static qboolean TrisoupSidecarPropsMatch(const mapDrawSurface_t *a, const mapDrawSurface_t *b)
+{
+    if (!TrisoupFloatPropMatches(a->smoothingRadius, b->smoothingRadius)) return qfalse;
+    if (!TrisoupFloatPropMatches(a->lightValue, b->lightValue)) return qfalse;
+    if (!TrisoupFloatPropMatches(a->lightColor[0], b->lightColor[0]) ||
+        !TrisoupFloatPropMatches(a->lightColor[1], b->lightColor[1]) ||
+        !TrisoupFloatPropMatches(a->lightColor[2], b->lightColor[2])) return qfalse;
+    if (!TrisoupFloatPropMatches(a->backsplashFraction, b->backsplashFraction)) return qfalse;
+    if (!TrisoupFloatPropMatches(a->lightSubdivide, b->lightSubdivide)) return qfalse;
+    if (!TrisoupFloatPropMatches(a->superSampleRadius, b->superSampleRadius)) return qfalse;
+    if (a->isHalo != b->isHalo) return qfalse;
+    if (a->upscale != b->upscale) return qfalse;
+    if (!TrisoupFloatPropMatches(a->cutoff, b->cutoff)) return qfalse;
+    if (!TrisoupFloatPropMatches(a->fadeout, b->fadeout)) return qfalse;
+    if (a->hasAttenuationOverride != b->hasAttenuationOverride) return qfalse;
+    if (a->attenuationModel != b->attenuationModel) return qfalse;
+    if (a->noDeluxeInfluence != b->noDeluxeInfluence) return qfalse;
+    if (a->noDeluxeInfluenceBacksplash != b->noDeluxeInfluenceBacksplash) return qfalse;
+    if (!TrisoupFloatPropMatches(a->gridAmbientScale, b->gridAmbientScale)) return qfalse;
+    if (!TrisoupFloatPropMatches(a->gridDirectScale, b->gridDirectScale)) return qfalse;
+    if (!TrisoupFloatPropMatches(a->gridMaxAmbient, b->gridMaxAmbient)) return qfalse;
+    if (!TrisoupFloatPropMatches(a->gridMaxDirect, b->gridMaxDirect)) return qfalse;
+    if (a->castShadows != b->castShadows) return qfalse;
+    return qtrue;
+}
+
+/*
+==================
 MergeAdjacentTrisoups
 
 Global optimization pass that merges adjacent MST_TRIANGLE_SOUP surfaces sharing
@@ -2095,6 +2181,7 @@ void MergeAdjacentTrisoups(entity_t *e)
             VectorCopy(surfMaxs[idx], groupMaxs);
 
             qboolean allPlanar = dsA->isPlanar;
+            qboolean allPlanarDerived = dsA->planarDerived;
 
             for (int head = 0; head < groupSize; head++)
             {
@@ -2146,6 +2233,14 @@ void MergeAdjacentTrisoups(entity_t *e)
                     if (currDs->overrideVertexAlpha && fabs(currDs->vertexAlpha - dsB->vertexAlpha) > 0.001f)
                         continue;
 
+                    qboolean noLightmap = (currDs->shaderInfo &&
+                                           (currDs->shaderInfo->surfaceFlags & SURF_NOLIGHTMAP)) ? qtrue : qfalse;
+                    if (noLightmap && (currDs->nolightmapTrisoup != dsB->nolightmapTrisoup))
+                        continue;
+                    qboolean bypassLightmapBudget = (noLightmap && currDs->nolightmapTrisoup) ? qtrue : qfalse;
+                    if (bypassLightmapBudget && !TrisoupSidecarPropsMatch(currDs, dsB))
+                        continue;
+
                     // Block merges where surfaces have antiparallel U-tangents.
                     // This happens with intentional texture mirrors (e.g. two halves of an arrow
                     // made from the same diagonal texture, one flipped). Merging them would weld
@@ -2177,18 +2272,6 @@ void MergeAdjacentTrisoups(entity_t *e)
                         continue;
 
                     float candidateArea = groupArea + surfArea[j];
-                    float sampleSizeVal = dsA->samplesize > 0.0f ? dsA->samplesize : (float)game->defaultSampleSize;
-                    float scaleVal      = dsA->lightmapScale > 0.0f ? dsA->lightmapScale : 1.0f;
-                    float texelsPerUnit = scaleVal / sampleSizeVal;
-                    int   limit         = LIGHTMAP_WIDTH - 2;
-
-                    // 1. Conservative Area Rule (50% of page area accounts for packing efficiency + padding)
-                    float maxAreaTexels   = (float)(limit * limit) * 0.50f;
-                    float candidateTexels = candidateArea * (texelsPerUnit * texelsPerUnit);
-                    if (candidateTexels > maxAreaTexels)
-                        continue;
-
-                    // 2. Diagonal Linear Rule (worst-case chart length for rotated/diagonal geometry)
                     vec3_t candidateMins, candidateMaxs;
                     VectorCopy(groupMins, candidateMins);
                     VectorCopy(groupMaxs, candidateMaxs);
@@ -2198,11 +2281,26 @@ void MergeAdjacentTrisoups(entity_t *e)
                         if (surfMaxs[j][axis] > candidateMaxs[axis]) candidateMaxs[axis] = surfMaxs[j][axis];
                     }
 
-                    vec3_t size;
-                    VectorSubtract(candidateMaxs, candidateMins, size);
-                    float diagLength = VectorLength(size);
-                    if ((diagLength * texelsPerUnit) > (float)limit * 0.85f)
-                        continue;
+                    if (!bypassLightmapBudget)
+                    {
+                        float sampleSizeVal = dsA->samplesize > 0.0f ? dsA->samplesize : (float)game->defaultSampleSize;
+                        float scaleVal      = dsA->lightmapScale > 0.0f ? dsA->lightmapScale : 1.0f;
+                        float texelsPerUnit = scaleVal / sampleSizeVal;
+                        int   limit         = LIGHTMAP_WIDTH - 2;
+
+                        // 1. Conservative Area Rule (50% of page area accounts for packing efficiency + padding)
+                        float maxAreaTexels   = (float)(limit * limit) * 0.50f;
+                        float candidateTexels = candidateArea * (texelsPerUnit * texelsPerUnit);
+                        if (candidateTexels > maxAreaTexels)
+                            continue;
+
+                        // 2. Diagonal Linear Rule (worst-case chart length for rotated/diagonal geometry)
+                        vec3_t size;
+                        VectorSubtract(candidateMaxs, candidateMins, size);
+                        float diagLength = VectorLength(size);
+                        if ((diagLength * texelsPerUnit) > (float)limit * 0.85f)
+                            continue;
+                    }
 
                     visited[lj] = qtrue;
                     group[groupSize++] = lj;
@@ -2212,6 +2310,8 @@ void MergeAdjacentTrisoups(entity_t *e)
 
                     if (!dsB->isPlanar || dsB->planeNum != dsA->planeNum)
                         allPlanar = qfalse;
+                    if (!dsB->planarDerived)
+                        allPlanarDerived = qfalse;
                 }
             }
 
@@ -2265,6 +2365,10 @@ void MergeAdjacentTrisoups(entity_t *e)
                 dsA->numIndexes = numOutIndexes;
 
                 dsA->isPlanar = allPlanar;
+                // Decimation provenance is separate from the serialized
+                // planarDerived/isPlanar flags (which drive the .srf
+                // isPlanarDerived sidecar and light trace solidity).
+                dsA->decimatePlanarBlocked = allPlanarDerived ? qfalse : qtrue;
                 numMergedGroups++;
                 numMergedSurfs += groupSize;
             }
@@ -3100,7 +3204,7 @@ void DecimateAllTrisoups(entity_t *e, qboolean onlyPlanar)
         if (!ds->miscModel || ds->numVerts < 3 || ds->numIndexes < 9)
             continue;
 
-        if (onlyPlanar && !ds->isPlanar && !ds->planarDerived)
+        if (onlyPlanar && (ds->decimatePlanarBlocked || (!ds->isPlanar && !ds->planarDerived)))
             continue;
 
         // Never decimate surfaces subdivided by tessSize (shader subdivisions)
@@ -3152,7 +3256,7 @@ Re-triangulates and simplifies planar sub-meshes using MeshLib's QEM, while lock
 qboolean DecimateSurfaceWithMeshLib(mapDrawSurface_t *ds)
 {
     // == GUARD ==
-    if (!ds->planarDerived || !ds->miscModel) return qfalse;
+    if (!ds->planarDerived || !ds->miscModel || ds->decimatePlanarBlocked) return qfalse;
     if (ds->numParentIndexes < 3) return qfalse;       // No parent face to decimate
     if (ds->numIndexes < ds->numParentIndexes) return qfalse; // Sanity
 
@@ -3315,6 +3419,8 @@ void GenerateTrisoupUVs(entity_t *e)
     for (int i = e->firstDrawSurf; i < numMapDrawSurfs; i++) {
         mapDrawSurface_t *ds = &mapDrawSurfs[i];
         if (!ds->miscModel || ds->numVerts <= 0 || ds->numIndexes <= 0)
+            continue;
+        if (TrisoupNoLightmapBypass(ds))
             continue;
         GenerateAtomicUVsWithXAtlas(ds);
     }
