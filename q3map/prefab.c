@@ -1231,24 +1231,148 @@ static qboolean PrefabClassAcceptsVertexColor(const char *cn)
             !strcmp(cn, "misc_text_decal"));
 }
 
-// Apply misc_prefab nosolid / forcedetail / vertexcolor modifiers to the kept
-// prefab entities in [start, end). Called after filtering, namespacing and
-// transforms; skipped entities have already been zeroed.
+// Classes whose surfaces can carry decalgroup / smoothgroup and whose
+// misc_model children can be linked by modelgroup.
+static qboolean PrefabClassAcceptsGroupKeys(const char *cn)
+{
+    return (!strcmp(cn, "func_group") || !strcmp(cn, "func_trisoup") ||
+            !strcmp(cn, "func_light") || !strcmp(cn, "func_trim") ||
+            !strcmp(cn, "_decal") || !strcmp(cn, "misc_model"));
+}
+
+static qboolean PrefabClassAcceptsDecalGroup(const char *cn)
+{
+    // Decal projectors also carry a decalgroup key (their filter list).
+    return (PrefabClassAcceptsGroupKeys(cn) ||
+            !strcmp(cn, "misc_decal") || !strcmp(cn, "misc_text_decal"));
+}
+
+// Case-insensitive, boundary-aware token search for space/comma separated
+// group lists (the same syntax IsInDecalGroup() accepts).
+static qboolean PrefabGroupTokenPresent(const char *list, const char *token)
+{
+    const char *p;
+    size_t len;
+
+    if (!list || !list[0] || !token || !token[0])
+        return qfalse;
+
+    len = strlen(token);
+    p = list;
+    while ((p = Q_stristr(p, token)) != NULL)
+    {
+        qboolean startOk = (p == list || p[-1] == ' ' || p[-1] == ',');
+        qboolean endOk = (p[len] == '\0' || p[len] == ' ' || p[len] == ',');
+        if (startOk && endOk)
+            return qtrue;
+        p += len;
+    }
+    return qfalse;
+}
+
+static qboolean PrefabMergeDecalGroup(entity_t *e, const char *value)
+{
+    const char *existing = ValueForKey(e, "decalgroup");
+    char *merged;
+    size_t len;
+
+    if (!value || !value[0])
+        return qfalse;
+    if (!existing[0])
+    {
+        SetKeyValue(e, "decalgroup", value);
+        return qtrue;
+    }
+    if (PrefabGroupTokenPresent(existing, value))
+        return qfalse;
+
+    len = strlen(existing) + strlen(value) + 2;
+    merged = malloc(len);
+    snprintf(merged, len, "%s %s", existing, value);
+    SetKeyValue(e, "decalgroup", merged);
+    free(merged);
+    return qtrue;
+}
+
+// Single-valued group keys (smoothgroup, modelgroup/modelsgroup) cannot hold
+// two names: keep the value authored inside the prefab and only inherit the
+// instance-level name when the entity has none.
+static qboolean PrefabSetGroupIfEmpty(entity_t *e, const char *key, const char *value)
+{
+    if (!value || !value[0] || ValueForKey(e, key)[0])
+        return qfalse;
+    SetKeyValue(e, key, value);
+    return qtrue;
+}
+
+static qboolean PrefabHasModelGroup(entity_t *e)
+{
+    return (ValueForKey(e, "modelgroup")[0] || ValueForKey(e, "modelsgroup")[0]);
+}
+
+// Apply misc_prefab nosolid / forcedetail / vertexcolor / group modifiers to
+// the kept prefab entities in [start, end). Called after filtering,
+// namespacing and transforms; skipped entities have already been zeroed.
 static void PrefabApplyInstanceFlags(int start, int end, qboolean noSolid,
                                      qboolean forceDetail,
-                                     const char *vertexColor)
+                                     const char *vertexColor,
+                                     const entity_t *hostPrefab,
+                                     const char *prefix)
 {
     int i;
+    int modelGroupBrush = -1;
     qboolean hasVertexColor = vertexColor && vertexColor[0];
+    const char *hostDecalGroup = ValueForKey(hostPrefab, "decalgroup");
+    const char *hostSmoothGroup = ValueForKey(hostPrefab, "smoothgroup");
+    const char *hostModelGroupKey = "modelgroup";
+    const char *hostModelGroup = ValueForKey(hostPrefab, "modelgroup");
+    char *instanceModelGroup = NULL;
 
-    if (!noSolid && !forceDetail && !hasVertexColor)
+    if (!hostModelGroup[0])
+    {
+        hostModelGroup = ValueForKey(hostPrefab, "modelsgroup");
+        hostModelGroupKey = "modelsgroup";
+    }
+    if (hostModelGroup[0])
+    {
+        // modelgroup links a brush entity to its misc_models, so it must stay
+        // unique per instance. decalgroup is an external tag (host decals must
+        // match it) and smoothgroup may intentionally span instances, so those
+        // keep the exact host value.
+        size_t len = strlen(prefix) + strlen(hostModelGroup) + 1;
+        instanceModelGroup = malloc(len);
+        snprintf(instanceModelGroup, len, "%s%s", prefix, hostModelGroup);
+    }
+
+    if (!noSolid && !forceDetail && !hasVertexColor &&
+        !hostDecalGroup[0] && !hostSmoothGroup[0] && !instanceModelGroup)
         return;
+
+    // Pick a single brush entity to act as the instance's modelgroup parent.
+    if (instanceModelGroup)
+    {
+        for (i = start; i < end; i++)
+        {
+            entity_t *e = &entities[i];
+            const char *cn;
+            if (!e->epairs)
+                continue;
+            cn = ValueForKey(e, "classname");
+            if (!strcmp(cn, "misc_model") || !PrefabClassAcceptsGroupKeys(cn))
+                continue;
+            if (PrefabHasModelGroup(e))
+                continue;
+            modelGroupBrush = i;
+            break;
+        }
+    }
 
     for (i = start; i < end; i++)
     {
         entity_t *e = &entities[i];
         const char *cn;
         bspbrush_t *b;
+        qboolean refresh = qfalse;
 
         if (!e->epairs)
             continue;
@@ -1282,15 +1406,44 @@ static void PrefabApplyInstanceFlags(int start, int end, qboolean noSolid,
 
         if (hasVertexColor && PrefabClassAcceptsVertexColor(cn))
         {
-            // Instance-level tint: override any per-entity vertexcolor.
-            // Refresh geometry epair copies so brush/patch surfaces
-            // resolve the key from their own epairs like any authored
-            // key; point entities (misc_model/decals) read the entity
-            // epairs directly, so the refresh is a no-op for them.
+            // Instance-level tint overrides any per-entity vertexcolor.
             SetKeyValue(e, "vertexcolor", vertexColor);
-            PrefabRefreshGeometryEpairs(e);
+            refresh = qtrue;
         }
+
+        if (hostDecalGroup[0] && PrefabClassAcceptsDecalGroup(cn))
+            refresh |= PrefabMergeDecalGroup(e, hostDecalGroup);
+
+        if (hostSmoothGroup[0] && PrefabClassAcceptsGroupKeys(cn))
+            refresh |= PrefabSetGroupIfEmpty(e, "smoothgroup", hostSmoothGroup);
+
+        if (instanceModelGroup && PrefabClassAcceptsGroupKeys(cn))
+        {
+            if (!strcmp(cn, "misc_model"))
+            {
+                // Only link models when this instance actually has a parent
+                // brush entity; otherwise they would be dropped.
+                if (modelGroupBrush >= 0 && !PrefabHasModelGroup(e))
+                {
+                    SetKeyValue(e, hostModelGroupKey, instanceModelGroup);
+                    refresh = qtrue;
+                }
+            }
+            else if (i == modelGroupBrush)
+            {
+                SetKeyValue(e, hostModelGroupKey, instanceModelGroup);
+                refresh = qtrue;
+            }
+        }
+
+        // Refresh geometry epair copies so brush/patch surfaces resolve the
+        // injected keys like any authored key; point entities (misc_model,
+        // decals) read the entity epairs directly, so it is a no-op for them.
+        if (refresh)
+            PrefabRefreshGeometryEpairs(e);
     }
+
+    free(instanceModelGroup);
 }
 
 //============================================================================
@@ -1568,10 +1721,11 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
         instanceContent = qtrue;
     }
 
-    // Apply prefab-level modifier keys (nosolid / forcedetail / vertexcolor)
-    // to the kept entities and their brushes.
+    // Apply prefab-level modifier keys (nosolid / forcedetail / vertexcolor /
+    // decalgroup / smoothgroup / modelgroup) to the kept entities and brushes.
     PrefabApplyInstanceFlags(prefabStart, prefabEnd, prefabNoSolid,
-                             prefabForceDetail, prefabVertexColor);
+                             prefabForceDetail, prefabVertexColor,
+                             hostPrefab, prefix);
 
     // Compact kept entities in this instance's appended tail.
     keptCount = 0;
