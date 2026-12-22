@@ -37,6 +37,7 @@ Makebsp is a high-performance idTech 3 BSP compiler modernization based on the o
     - [misc_decal](#entity-misc_decal)
     - [misc_text_decal](#entity-misc_text_decal)
 - [💻 CLI Command Reference](#-cli-command-reference)
+- [📸 Screenshots](#-screenshots)
 
 ---
 
@@ -721,3 +722,21 @@ These switches change the primary mode of the executable.
 - `-grid_clamp_minambient <F>`: Minimum luma floor applied to the final processed ambient light grid (percentage of the 8-bit display range).
 - `-grid_clamp_maxambient <F>`: Luma ceiling applied to the final processed ambient light grid.
 - `-grid_clamp_maxdirect <F>`: Luma ceiling applied to the final processed direct light grid.
+
+---
+
+## 📸 Screenshots
+
+![Screenshot 1](screenshots/img01.png)
+
+![Screenshot 2](screenshots/img02.png)
+
+![Screenshot 3](screenshots/img03.png)
+
+![Screenshot 4](screenshots/img04.png)
+
+![Screenshot 5](screenshots/img05.png)
+
+![Screenshot 6](screenshots/img06.png)
+
+![Screenshot 7](screenshots/img07.png)
