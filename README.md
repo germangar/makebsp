@@ -743,3 +743,9 @@ These switches change the primary mode of the executable.
 ![Screenshot 6](screenshots/img06.png)
 
 ![Screenshot 7](screenshots/img07.png)
+
+![Screenshot 8](screenshots/img08.png)
+
+![Screenshot 9](screenshots/img09.png)
+
+![Screenshot 10](screenshots/img10.png)
