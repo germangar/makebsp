@@ -1212,6 +1212,19 @@ int FilterMapDrawSurfIntoTree_r(winding_t *w, mapDrawSurface_t *ds,
     if (node->planenum != PLANENUM_LEAF)
     {
         plane = &mapplanes[node->planenum];
+
+        // A winding that lies entirely on the split plane is on the boundary
+        // of both children. ClipWindingEpsilon classifies this as "back" only,
+        // which would drop leaf references on the front side for triangles
+        // coincident with a BSP node plane (common after trisoup merging).
+        if (WindingOnPlaneSide(w, plane->normal, plane->dist) == SIDE_ON)
+        {
+            winding_t *other = CopyWinding(w);
+            total = FilterMapDrawSurfIntoTree_r(w, ds, node->children[0]);
+            total += FilterMapDrawSurfIntoTree_r(other, ds, node->children[1]);
+            return total;
+        }
+
         ClipWindingEpsilon(w, plane->normal, plane->dist, ON_EPSILON, &front,
                            &back);
 
