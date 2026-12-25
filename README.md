@@ -401,12 +401,14 @@ Places another `.map` file (a prefab) into the host map. The prefab is expanded 
 
 An iterative plane-trimming CSG cutting tool for `misc_model` entities. It allows mappers to use standard editor brushes to slice away parts of 3D models directly during compilation:
 
-- **Visible Faces (Cutting Planes)**: Any brush face with a visible (drawable) texture acts as an active cutting plane. It slices and discards everything located on the outer (front/positive) side of that face's plane, keeping only the geometry behind it. The trimming plane is infinite, not limited to the brush boundaries. To limit the trimming to a misc_model it must be targetted.
+- **Visible Faces (Cutting Planes)**: Any brush face with a visible (drawable) texture acts as an active cutting plane. It slices and discards everything located on the outer (front/positive) side of that face's plane, keeping only the geometry behind it. The trimming plane is infinite, not limited to the brush boundaries (but see the spatial-overlap requirement under **Targeting** below). To limit the trimming to a misc_model it must be targetted.
 - **Invisible Faces (Caulk / Nodraw / skip)**: Faces textured with invisible shaders (like `caulk`, `nodraw`, `skip`, or non-drawable materials) are ignored and will not cut the model.
 - **BSP Suppression**: The `func_trim` entity and its cutting brushes are completely removed from the final compiled BSP (leaving no brush geometry or collision behind).
 
 **Targeting**
 - **target**: If specified, the `func_trim` will only cut `misc_model` entities that have a matching `targetname`. If left blank, it acts globally and cuts any intersecting `misc_model`.
+- **Multiple matches**: If several `misc_model` entities share the same `targetname`, every one of them is trimmed — and if several `func_trim` entities share the same `target`, their planes accumulate on each matching model.
+- **Spatial overlap required**: Despite the cutting planes themselves being infinite, a `func_trim` only applies to models whose bounding box actually intersects the bounding box of the `func_trim` brushes. A targeted `misc_model` placed entirely beyond the trim brush's extents will not be cut, even if an (extended) cutting plane would pass through it — move or enlarge the trim brush so it overlaps the model.
 
 > [!NOTE]
 > **Order of Operations (Trimming & Decimation)**: `func_trim` operations are applied **before** `maxtriangles` decimation. Slicing away unnecessary model portions first reduces the initial triangle count, which allows any subsequent decimation pass to better preserve detail on the remaining visible mesh.

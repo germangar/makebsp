@@ -844,7 +844,7 @@ static void ComputeAllInsets(mapDrawSurface_t *ds, surfaceBevelEdge_t *edges, in
                 VectorMA(p1, dist, d1, insetMap[v].xyz);
             }
             else {
-                if (edgeBeveled[v]) {
+                if (edgeBeveled[v] && edgeBeveled[prev_v]) {
                     vec3_t edgeDir, insetDir;
                     VectorSubtract(ds->verts[next_v].xyz, ds->verts[v].xyz, edgeDir);
                     VectorNormalize(edgeDir, edgeDir);
@@ -856,16 +856,12 @@ static void ComputeAllInsets(mapDrawSurface_t *ds, surfaceBevelEdge_t *edges, in
                     VectorNormalize(insetDir, insetDir);
                     VectorMA(ds->verts[v].xyz, edgeWidth[v], insetDir, insetMap[v].xyz);
                 } else {
-                    vec3_t edgeDir, insetDir;
-                    VectorSubtract(ds->verts[v].xyz, ds->verts[prev_v].xyz, edgeDir);
-                    VectorNormalize(edgeDir, edgeDir);
-#if DEBUG_SHOW_BEVELS
-                    CrossProduct(faceNormal, edgeDir, insetDir);
-#else
-                    CrossProduct(edgeDir, faceNormal, insetDir);
-#endif
-                    VectorNormalize(insetDir, insetDir);
-                    VectorMA(ds->verts[v].xyz, edgeWidth[prev_v], insetDir, insetMap[v].xyz);
+                    // Collinear junction where only one adjacent edge is beveled
+                    // (common at T-junction split vertices). Moving this vertex
+                    // would pull the unbeveled straight boundary inward and open
+                    // a wedge gap with no strip to cover it; keep it on the original
+                    // line so the beveled strip tapers to it instead.
+                    VectorCopy(ds->verts[v].xyz, insetMap[v].xyz);
                 }
             }
             
