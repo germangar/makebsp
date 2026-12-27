@@ -730,7 +730,7 @@ These switches change the primary mode of the executable.
 ## 📸 Screenshots
 
 > [!NOTE]
-> These screenshots were taken in the game Warfork with the 'medium' profile. No engine quality maximizing was done to capture the images.
+> These screenshots were taken in the game Warfork with the 'medium' profile. No engine quality maximizing was done to capture the images. The maps are compiled with samplesize 4 and upscale.
 
 ![Screenshot 1](screenshots/img01.png)
 
