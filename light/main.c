@@ -452,6 +452,7 @@ int main(int argc, char **argv) {
     double start, end;
 
     GetExecutablePath(argv[0]);
+    DisableConsoleQuickEdit();
 
     _printf("\n----- Lighting (Ag Build v1.1) ----\n");
 

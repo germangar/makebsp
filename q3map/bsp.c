@@ -867,6 +867,7 @@ int main(int argc, char **argv)
     char path[1024];
 
     GetExecutablePath(argv[0]);
+    DisableConsoleQuickEdit();
 
     _printf("Makebsp %s (%s) (c) 2026 Germán \"jal\" García and Id Software Inc.\n", MAKEBSP_VERSION, BUILD_INFO);
     _printf("Based on the original q3map by Id Software.\n");

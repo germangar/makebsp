@@ -59,6 +59,8 @@ void ThreadCompletedWeighted(int weight)
 {
     int f;
     qboolean do_keepalive = qfalse;
+    qboolean do_progress = qfalse;
+    int progress = 0;
 
     ThreadLock();
     completed++;
@@ -78,7 +80,8 @@ void ThreadCompletedWeighted(int weight)
         oldf = f;
         if (pacifier)
         {
-            _printf("%i...", f);
+            do_progress = qtrue;
+            progress = f;
         }
     }
     else
@@ -87,7 +90,13 @@ void ThreadCompletedWeighted(int weight)
     }
     ThreadUnlock();
 
-    if (do_keepalive)
+    // Never print/broadcast while holding the thread lock: console writes or a
+    // slow monitor connection must not stall every worker thread.
+    if (do_progress)
+    {
+        _printf("%i...", progress);
+    }
+    else if (do_keepalive)
     {
         Broadcast_KeepAlive();
     }

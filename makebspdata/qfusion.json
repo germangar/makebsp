@@ -78,8 +78,5 @@
   "enforceSampleSize": true,
   "forceUVGen": true,
   "flareShader": "",
-  "haloShader": "halo",
-  "customSurfaceParms": [
-    { "name": "nowalljump", "clearSolid": false, "surfaceFlags": 524288, "contentFlags": 0 }
-  ]
+  "haloShader": "halo"
 }

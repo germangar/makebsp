@@ -185,6 +185,22 @@ void Error(const char *error, ...)
 qboolean verbose = qfalse;
 long g_VfsLoadFileCalls = 0;
 
+void DisableConsoleQuickEdit(void)
+{
+#ifdef _WIN32
+    HANDLE hInput = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode;
+    if (hInput != INVALID_HANDLE_VALUE && GetConsoleMode(hInput, &mode))
+    {
+        // QuickEdit marks the console selection and blocks writes from the
+        // process until Enter/Esc is pressed, which looks like a compiler
+        // freeze when the build runs in its own console window.
+        mode = (mode & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS;
+        SetConsoleMode(hInput, mode);
+    }
+#endif
+}
+
 void qprintf(const char *format, ...)
 {
     va_list argptr;

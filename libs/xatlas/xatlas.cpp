@@ -3203,8 +3203,12 @@ public:
 		TaskGroup &group = m_groups[handle.value];
 		group.queueLock.lock();
 		group.queue.push_back(task);
-		group.queueLock.unlock();
+		// Increment while holding the queue lock: once the task is visible
+		// in the queue, an already-awake worker may pop and complete it
+		// immediately. Incrementing ref after unlocking lets that worker
+		// decrement it first, leaving ref stuck above zero and hanging wait().
 		group.ref++;
+		group.queueLock.unlock();
 		// Wake up a worker to run this task.
 		for (uint32_t i = 0; i < m_workers.size(); i++) {
 			m_workers[i].wakeup = true;
