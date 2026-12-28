@@ -847,7 +847,7 @@ static qboolean TicketPrepare_SunPlane(const vec3_t origin, const vec3_t normal,
         }
     }
 
-    angle = CalculateSpecificFalloff(DotProduct(normal, sunDirection), game->sunShadingModel, game->sunSoftBias);
+    angle = CalculateSpecificFalloff(DotProduct(normal, sunDirection), game->sunShadingModel, EffectiveSunSoftBias());
     if (angle <= 0)
     {
         return qfalse; // facing away
@@ -1220,7 +1220,7 @@ static qboolean TicketPrepare_Light(const light_t *light, const vec3_t origin,
         // surface falloff
         if (normal)
         {
-            surfaceAngle = CalculateShadingModel(DotProduct(normal, t->dir));
+            surfaceAngle = CalculateSpecificFalloff(DotProduct(normal, t->dir), game->shadingModel, LightShadingBias(light));
             if (surfaceAngle <= 0)
             {
                 return qfalse;
@@ -2777,9 +2777,10 @@ void TraceLights(int num)
                     VectorSubtract(light->origin, localSurfaces[realSurfIndex].origin, v);
                     VectorScale(v, 1.0f / d, v); // Safely normalize using precomputed distance
 
-                    // Unified culling: use CalculateShadingModel on the "best possible" dot product for this surface
+                    // Unified culling: use the light's resolved bias on the "best possible" dot
+                    // product for this surface
                     float bestDot = DotProduct(v, ds->lightmapVecs[2]) + (localSurfaces[realSurfIndex].radius / d);
-                    if (CalculateShadingModel(bestDot) <= 0)
+                    if (CalculateSpecificFalloff(bestDot, game->shadingModel, LightShadingBias(light)) <= 0)
                     {
                         continue;
                     }
@@ -2828,9 +2829,10 @@ void TraceLights(int num)
                     VectorSubtract(light->origin, localSurfaces[realSurfIndex].origin, v);
                     VectorScale(v, 1.0f / d, v); // Safely normalize using precomputed distance
 
-                    // Unified culling: use CalculateShadingModel on the "best possible" dot product for this surface
+                    // Unified culling: use the light's resolved bias on the "best possible" dot
+                    // product for this surface
                     float bestDot = DotProduct(v, ds->lightmapVecs[2]) + (localSurfaces[realSurfIndex].radius / d);
-                    if (CalculateShadingModel(bestDot) <= 0)
+                    if (CalculateSpecificFalloff(bestDot, game->shadingModel, LightShadingBias(light)) <= 0)
                     {
                         continue;
                     }

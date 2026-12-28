@@ -118,6 +118,8 @@ float sunGridAmbientScale = 1.0f;
 float sunGridDirectScale = 1.0f;
 float sunGridMaxAmbient = LIGHTGRID_SUN_AMBIENT_MAX_LUMA;
 float sunGridMaxDirect = 0.0f;
+qboolean hasSunEntitySoftBias = qfalse;
+float sunEntitySoftBias = 0.0f;
 
 int numSkyBrushes;
 
@@ -821,6 +823,22 @@ void CreateEntityLights(void)
             if (sunGridMaxDirectStr[0])
                 sunGridMaxDirect = atof(sunGridMaxDirectStr);
 
+            // Sun softbias is entity-owned, but stored separately from
+            // game->sunSoftBias so a sun key cannot leak back into the global
+            // profile/worldspawn/CLI configuration.
+            hasSunEntitySoftBias = qfalse;
+            sunEntitySoftBias = 0.0f;
+            const char *sunSoftBiasStr = ValueForKey(e, "softbias");
+            if (sunSoftBiasStr[0])
+            {
+                sunEntitySoftBias = (float)atof(sunSoftBiasStr);
+                if (sunEntitySoftBias < 0.0f)
+                    sunEntitySoftBias = 0.0f;
+                else if (sunEntitySoftBias > 1.0f)
+                    sunEntitySoftBias = 1.0f;
+                hasSunEntitySoftBias = qtrue;
+            }
+
             continue;
         }
 
@@ -916,6 +934,17 @@ void CreateEntityLights(void)
             dl->coneSoftness = 0;
         else if (!ValueForKey(e, "softness")[0])
             dl->coneSoftness = 1.0f; // Default if key missing
+
+        const char *softBiasStr = ValueForKey(e, "softbias");
+        if (softBiasStr[0])
+        {
+            dl->softBias = (float)atof(softBiasStr);
+            if (dl->softBias < 0.0f)
+                dl->softBias = 0.0f;
+            else if (dl->softBias > 1.0f)
+                dl->softBias = 1.0f;
+            dl->hasSoftBias = qtrue;
+        }
 
         const char *cutoffStr = ValueForKey(e, "cutoff");
         const char *energyCutoffStr = ValueForKey(e, "energycutoff");
@@ -1038,6 +1067,8 @@ void CreateEntityLights(void)
             {
                 light_t *bl = malloc(sizeof(*bl));
                 memcpy(bl, dl, sizeof(*bl)); // Inherit color, style, flags, etc.
+                bl->softBias = 0.0f;
+                bl->hasSoftBias = qfalse;
                 bl->next = lights;
                 lights = bl;
 

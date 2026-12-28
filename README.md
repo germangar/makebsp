@@ -184,6 +184,8 @@ Command-line arguments should be treated as **build-specific modifiers**. Use th
 
 By following this hierarchy, your map source files (`.map`) remain portable and consistent, while you retain the flexibility to control the compile-time/quality tradeoff on a per-build basis.
 
+Global settings follow **game profile < worldspawn < CLI**. Entity-specific overrides are exceptions scoped to the object that carries them and therefore sit above the global configuration for that object: **game profile < worldspawn < CLI < entity key**. For example, a light entity's `softbias` overrides the global/CLI shading bias for that light, while unrelated lights continue to use the global value.
+
 > **A Note on Sky Shaders and Lighting**<br>
 > It is **highly recommended not to configure lighting directly inside your sky shaders** (e.g., using `q3map_surfacelight` or `q3map_sun`). 
 > - **Ambient Overlap:** The tool automatically calculates directional ambient irradiance from surfaces exposed to the sky (via the `ambient_sky` worldspawn key). If your sky shader also emits surface light, these two systems will overlap and blow out your lighting.
@@ -478,6 +480,7 @@ Converts standard map brushes into a continuous, smoothed triangle soup (mesh). 
 - **energycutoff**: Absolute energy threshold before the light is completely culled (legacy behavior, overrides the anchor).
 - **fadeout**: Percentage of the light's reach to use for a softness fade at the cutoff (0.0 to 1.0). Defaults to the game profile fadeout value (0.05).
 - **prestep**: (Aliases: `rampoffset`, `extradist`). Distance offset applied to the core of the light to prevent infinite brightness at the origin. Defaults to 16.0. (Ignored for surface lights).
+- **softbias**: Terminator-wrap override for point-type and spot-type `func_light` entities (`0.0` to `1.0`). Generated child light entities inherit it, and the value overrides the global/CLI bias for those lights only. Surface-type `func_light` ignores this key because it produces area/surface lights, which continue using the global bias.
 
 **Surfacelights**
 - **subdivide**: Controls how finely surface lights are subdivided.
@@ -524,6 +527,7 @@ Converts standard map brushes into a continuous, smoothed triangle soup (mesh). 
 - **prestep**: (Aliases: `rampoffset`, `extradist`). Distance offset applied to the core of the light to prevent infinite brightness at the origin. Defaults to 16.0.
 - **style**: [currently broken] Light style index for dynamic lighting (e.g. flickering, pulsing).
 - **lightimage**: If color is not specified, uses the average color of this shader.
+- **softbias**: Terminator-wrap bias override for this light (`0.0` to `1.0`). On point and spotlights, it replaces the global/CLI shading bias for that light; on a `sun 1` entity, it replaces the global/CLI sun bias. Spotlight backsplash lights deliberately use the global bias instead of inheriting the primary light's value. When the key is absent, the existing game-profile/worldspawn/CLI resolution applies. This key is independent from `softness`, which controls spotlight cone-edge softness.
 
 **Spotlights**
 - **radius**: Radius of the spotlight cone at the target distance.

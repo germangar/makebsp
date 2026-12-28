@@ -241,6 +241,8 @@ typedef struct light_s
 	float min_light_add; // specific cutoff energy limit for this light
 	float fadeout; // percentage of reach to fade (0.0 to 1.0)
 	float prestep; // singularity offset (distance)
+	float softBias; // entity terminator wrap override for point/spot lights
+	qboolean hasSoftBias;
 	int familyCount; // Number of subdivided lights in this light's family
 
 	qboolean twosided; // fog lights both sides
@@ -255,6 +257,18 @@ typedef struct light_s
 	vec3_t emitColor; // full out-of-gamut value
 	float reach;	  // pre-calculated max distance
 } light_t;
+
+static inline float LightShadingBias(const light_t *light)
+{
+	if (light &&
+	    (light->type == emit_point || light->type == emit_spotlight) &&
+	    light->hasSoftBias)
+	{
+		return light->softBias;
+	}
+
+	return game->shadingSoftBias;
+}
 
 /*
 ================
@@ -345,6 +359,8 @@ extern vec3_t sunDirection, sunLight, ambientColor;
 extern qboolean hasSun;
 extern float sunGridAmbientScale, sunGridDirectScale;
 extern float sunGridMaxAmbient, sunGridMaxDirect;
+extern qboolean hasSunEntitySoftBias;
+extern float sunEntitySoftBias;
 extern vec3_t skyColor, groundColor;    // hemisphere ambient colors
 extern float  *maoAmbient;             // [numGridPoints*3] pre-baked ambient RGB
 extern float  *maoDir;                 // [numGridPoints*3] pre-baked ambient direction
@@ -360,6 +376,11 @@ extern vec3_t gridMins, gridSize;
 extern int gridBounds[3], numGridPoints;
 
 float CalculateShadingModel(float dot);
+
+static inline float EffectiveSunSoftBias(void)
+{
+	return hasSunEntitySoftBias ? sunEntitySoftBias : game->sunSoftBias;
+}
 
 extern float *lightFloats;
 extern float *deluxeFloats;
