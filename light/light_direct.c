@@ -2706,7 +2706,6 @@ void TraceLights(int num)
     int surfWeight;
     light_t **localLights;
     int numLocalLights = 0;
-    float wrapThreshold = 0.0f;
 
     tw = Q_Alloc(sizeof(traceWork_t));
     if (!tw)
@@ -2723,21 +2722,6 @@ void TraceLights(int num)
     // Build local light list for this surface
     localLights = Q_Alloc(numLights * sizeof(light_t *));
     numLocalLights = 0;
-
-    if (game->shadingSoftBias > 0.0f && game->shadingSoftBias < 1.0f)
-    {
-        wrapThreshold = -game->shadingSoftBias / (1.0f - game->shadingSoftBias);
-        if (wrapThreshold < -1.0f)
-            wrapThreshold = -1.0f;
-    }
-    else if (game->shadingSoftBias >= 1.0f)
-    {
-        wrapThreshold = -1.0f;
-    }
-    else
-    {
-        wrapThreshold = 0.0f;
-    }
 
     // Pass 1: Lights that are processed first
     for (light = lights; light; light = light->next)
