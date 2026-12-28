@@ -294,7 +294,7 @@ static bspbrush_t *ExtrudePolygonToBrush(clipPoly_t *poly, float *verts,
     bspbrush_t *b = AllocBrush(numSides + 6);
     b->numsides = numSides;
     b->detail = qtrue;
-    b->contents = CONTENTS_SOLID | CONTENTS_TRANSLUCENT | CONTENTS_DETAIL;
+    b->contents = si->contents;
     b->contentShader = si;
 
     /* Side 0: front face */
@@ -347,14 +347,10 @@ static bspbrush_t *ExtrudePolygonToBrush(clipPoly_t *poly, float *verts,
     free(pts);
     free(bpts);
 
-    int flags = si->surfaceFlags;
-    flags &= ~(SURF_HINT | SURF_POINTLIGHT | SURF_NONSOLID | SURF_LIGHTFILTER | SURF_ALPHASHADOW);
-    flags |= (SURF_NODRAW | SURF_NOLIGHTMAP | SURF_NODLIGHT);
-
     for (int i = 0; i < numSides; i++)
     {
         b->sides[i].contents = b->contents;
-        b->sides[i].surfaceFlags = flags;
+        b->sides[i].surfaceFlags = si->surfaceFlags;
     }
 
     if (!planesOk || frontPlane == -1 || backPlane == -1)
@@ -746,8 +742,9 @@ bspbrush_t *CombineBrushes(bspbrush_t *list, bspbrush_t *newBrushes)
 ====================
 GenerateExtrusionCollision
 
-Processes a model instance using its pre-extracted, decimated meshes,
-and passes the geometry generically to the extrusion helper without caring about origin.
+Processes a model instance using its pre-extracted, decimated meshes. When
+no override shader is supplied, each collision mesh retains its visual
+material while being converted into a non-drawing collision clip shader.
 ====================
 */
 bspbrush_t *GenerateExtrusionCollision(modelInstance_t *inst, shaderInfo_t *shader)
@@ -765,12 +762,9 @@ bspbrush_t *GenerateExtrusionCollision(modelInstance_t *inst, shaderInfo_t *shad
         if (!colMesh || colMesh->numTris == 0)
             continue;
 
-        /* 3. Extrude using the shared function */
-        shaderInfo_t *si = (shader != NULL) ? shader : NULL; // Uses caulk if shader passed, otherwise wait for fix below
-
-        // We lost per-surface shader info by pre-extracting them generically.
-        // For now we will just use the default shader passed in (usually caulk).
+        shaderInfo_t *si = (shader != NULL) ? shader : colMesh->shaderInfo;
         bspbrush_t *surfBrushes = ExtrudeTrianglesToBrushes(colMesh, si);
+
         /* Append to main list */
         hulls_list = CombineBrushes(hulls_list, surfBrushes);
     }
@@ -809,7 +803,7 @@ bspbrush_t *GenerateTerrainExtrusionCollision(modelInstance_t *inst, shaderInfo_
         if (!colMesh || colMesh->numTris == 0)
             continue;
 
-        shaderInfo_t *si = (shader != NULL) ? shader : NULL;
+        shaderInfo_t *si = (shader != NULL) ? shader : colMesh->shaderInfo;
 
         int meshExceptions = 0;
         bspbrush_t *surfBrushes = ExtrudeTrianglesToBrushesAxis(colMesh, si, inst->dominantNormal, &meshExceptions);

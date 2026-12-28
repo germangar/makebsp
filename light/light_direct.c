@@ -2719,6 +2719,15 @@ void TraceLights(int num)
 
     surfWeight = (ds->lightmapNum[0] >= 0) ? (ds->lightmapWidth * ds->lightmapHeight) : 1;
 
+    // Compiler-generated collision helper surfaces have no render/lightmap
+    // role. The visible trisoup or original surface is already in the scene.
+    if (si && (si->contents & CONTENTS_TRISOUP))
+    {
+        free(tw);
+        ThreadCompletedWeighted(surfWeight);
+        return;
+    }
+
     // Build local light list for this surface
     localLights = Q_Alloc(numLights * sizeof(light_t *));
     numLocalLights = 0;

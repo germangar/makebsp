@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../common/mathlib.h"
 #include "../common/scriplib.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../common/qfiles.h"
@@ -547,6 +548,148 @@ static shaderInfo_t *AllocShaderInfo(void)
     return si;
 }
 
+#define COLLISION_SHADER_PREFIX "textures/common/_collisionclip_"
+#define COLLISION_SHADER_PREFIX_SIZE (sizeof(COLLISION_SHADER_PREFIX) - 1)
+
+static void BuildCollisionShaderFlags(const shaderInfo_t *src,
+                                      unsigned int *surfaceFlags,
+                                      unsigned int *contents)
+{
+    unsigned int surface;
+    unsigned int content;
+    const unsigned int stripSurface =
+        SURF_SKY | SURF_NODRAW | SURF_HINT | SURF_SKIP |
+        SURF_NOLIGHTMAP | SURF_POINTLIGHT | SURF_LIGHTFILTER |
+        SURF_ALPHASHADOW | SURF_NODLIGHT | SURF_NONSOLID;
+    const unsigned int forceSurface =
+        SURF_NODRAW | SURF_NOLIGHTMAP | SURF_NODLIGHT;
+    const unsigned int stripContent =
+        CONTENTS_TRANSLUCENT | CONTENTS_DETAIL | CONTENTS_STRUCTURAL |
+        CONTENTS_ORIGIN | CONTENTS_BODY | CONTENTS_CORPSE |
+        CONTENTS_TRIGGER | CONTENTS_AREAPORTAL | CONTENTS_CLUSTERPORTAL |
+        CONTENTS_MOVER | CONTENTS_TRISOUP;
+    const unsigned int recognizedContent =
+        CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP |
+        CONTENTS_BOTCLIP | CONTENTS_TELEPORTER | CONTENTS_JUMPPAD |
+        CONTENTS_DONOTENTER | CONTENTS_WATER | CONTENTS_SLIME |
+        CONTENTS_LAVA | CONTENTS_FOG;
+
+    if (src)
+    {
+        surface = (unsigned int)src->surfaceFlags;
+        content = (unsigned int)src->contents;
+    }
+    else
+    {
+        surface = SURF_NOMARKS;
+        content = CONTENTS_SOLID;
+    }
+
+    surface = (surface & ~stripSurface) | forceSurface;
+    content = (content & ~stripContent) | CONTENTS_DETAIL | CONTENTS_TRISOUP;
+
+    if (!(content & recognizedContent))
+        content |= CONTENTS_SOLID;
+
+    *surfaceFlags = surface;
+    *contents = content;
+}
+
+static qboolean CollisionPrefixMatches(const char *name, const char *prefix, size_t length)
+{
+    size_t i;
+    for (i = 0; i < length; i++)
+    {
+        char a = name[i];
+        char b = prefix[i];
+        if (a >= 'A' && a <= 'Z')
+            a = (char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z')
+            b = (char)(b - 'A' + 'a');
+        if (a != b)
+            return qfalse;
+    }
+    return qtrue;
+}
+
+static qboolean ParseCollisionShaderName(const char *name,
+                                         unsigned int *surfaceFlags,
+                                         unsigned int *contents)
+{
+    const char *fields;
+    char *end;
+    unsigned long surface;
+    unsigned long content;
+
+    if (!CollisionPrefixMatches(name, COLLISION_SHADER_PREFIX, COLLISION_SHADER_PREFIX_SIZE))
+        return qfalse;
+
+    fields = name + COLLISION_SHADER_PREFIX_SIZE;
+    if (strlen(fields) != 17 || fields[8] != '_')
+        return qfalse;
+
+    surface = strtoul(fields, &end, 16);
+    if (end != fields + 8)
+        return qfalse;
+
+    content = strtoul(fields + 9, &end, 16);
+    if (end != fields + 17 || *end != '\0')
+        return qfalse;
+
+    *surfaceFlags = (unsigned int)surface;
+    *contents = (unsigned int)content;
+    return qtrue;
+}
+
+static shaderInfo_t *AllocCollisionShaderInfo(unsigned int surfaceFlags,
+                                              unsigned int contents)
+{
+    shaderInfo_t *si = AllocShaderInfo();
+
+    snprintf(si->shader, sizeof(si->shader), "%s%08x_%08x",
+             COLLISION_SHADER_PREFIX, surfaceFlags, contents);
+    si->surfaceFlags = (int)surfaceFlags;
+    si->contents = (int)contents;
+    si->width = 64;
+    si->height = 64;
+    si->averageColor[0] = 255.0f;
+    si->averageColor[1] = 255.0f;
+    si->averageColor[2] = 255.0f;
+    si->averageAlpha = 1.0f;
+
+    return si;
+}
+
+/*
+====================
+CollisionShaderInfoForSource
+
+Returns a deterministic, non-drawing shaderInfo_t derived from a visual
+material. Collision-only geometry keeps movement/impact surfaceparms and
+the source's collision contents, while rendering/lighting state is replaced
+by the compiler's collision sentinel flags.
+====================
+*/
+shaderInfo_t *CollisionShaderInfoForSource(const shaderInfo_t *src)
+{
+    unsigned int surfaceFlags;
+    unsigned int contents;
+    char shaderName[MAX_QPATH];
+    int i;
+
+    BuildCollisionShaderFlags(src, &surfaceFlags, &contents);
+    snprintf(shaderName, sizeof(shaderName), "%s%08x_%08x",
+             COLLISION_SHADER_PREFIX, surfaceFlags, contents);
+
+    for (i = 0; i < numShaderInfo; i++)
+    {
+        if (!Q_stricmp(shaderName, shaderInfo[i].shader))
+            return &shaderInfo[i];
+    }
+
+    return AllocCollisionShaderInfo(surfaceFlags, contents);
+}
+
 /*
 ===============
 ShaderInfoForShader
@@ -557,11 +700,23 @@ shaderInfo_t *ShaderInfoForShader(const char *shaderName)
     int i;
     shaderInfo_t *si;
     char shader[MAX_QPATH];
+    unsigned int collisionSurface;
+    unsigned int collisionContents;
 
     // strip off extension
     strncpy(shader, shaderName, MAX_QPATH - 1);
     shader[MAX_QPATH - 1] = '\0';
     StripExtension(shader);
+
+    if (ParseCollisionShaderName(shader, &collisionSurface, &collisionContents))
+    {
+        for (i = 0; i < numShaderInfo; i++)
+        {
+            if (!Q_stricmp(shader, shaderInfo[i].shader))
+                return &shaderInfo[i];
+        }
+        return AllocCollisionShaderInfo(collisionSurface, collisionContents);
+    }
 
     // search for it
     for (i = 0; i < numShaderInfo; i++)

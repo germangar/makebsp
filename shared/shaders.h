@@ -115,6 +115,7 @@ extern int numShaderInfo;
 
 void LoadShaderInfo(void);
 shaderInfo_t *ShaderInfoForShader(const char *shader);
+shaderInfo_t *CollisionShaderInfoForSource(const shaderInfo_t *src);
 qboolean ShaderExists(const char *shaderName);
 extern long g_ShaderExistsCalls;
 extern long g_ShaderExistsImageProbes;

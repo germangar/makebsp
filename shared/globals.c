@@ -121,9 +121,9 @@ game_t gameTemplates[MAX_GAMES] = {
 		"",         // flareShader
 		"halo",     // haloShader
 		{
-			{ "nowalljump", 0, SURF_NOWALLJUMP, 0 }
+			{ "" }
 		},
-		1           // numCustomSurfaceParms
+		0           // numCustomSurfaceParms
 	},
 	{
 		"quake3",

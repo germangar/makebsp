@@ -80,6 +80,13 @@ void InitTracingGeometry(void)
         // don't make surfaces for transparent objects
         // because we want light to pass through them
         shaderInfo_t *si = localSurfaces[i].si; // cached base shader
+        if (si->contents & CONTENTS_TRISOUP)
+        {
+            // Compiler-generated collision helpers duplicate visible geometry
+            // (or only exist to give the engine patch/brush collision). The
+            // visible surface is lit and traced instead.
+            continue;
+        }
         if ((si->contents & CONTENTS_TRANSLUCENT) &&
             !(si->surfaceFlags & (SURF_ALPHASHADOW | SURF_LIGHTFILTER)))
         {
@@ -491,7 +498,8 @@ static void AddBrushesToEmbree(RTCScene scene)
         for (j = 0; j < b->numSides; j++)
         {
             s = &dbrushsides[b->firstSide + j];
-            if ((dshaders[s->shaderNum].contentFlags &
+            if ((dshaders[s->shaderNum].contentFlags & CONTENTS_TRISOUP) ||
+                (dshaders[s->shaderNum].contentFlags &
                  (CONTENTS_LAVA | CONTENTS_SLIME | CONTENTS_WATER |
                   CONTENTS_TRANSLUCENT | CONTENTS_FOG |
                   CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP | CONTENTS_BOTCLIP)) ||

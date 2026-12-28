@@ -552,18 +552,18 @@ void FreeCollisionHull(colHull_t *hull)
 ====================
 GetCollisionShaderInfo
 
-Creates or retrieves a dedicated collision shaderInfo_t that inherits
-surfaceparms from the visual model shader, then injects CONTENTS_TRANSLUCENT
-and SURF_NODRAW so the collision brushes do not occlude light or draw visually.
+Returns a deterministic, non-drawing collision shaderInfo_t derived from a
+visual model or patch material. The result preserves gameplay surfaceparms
+and collision contents while forcing SURF_NODRAW and marking the helper with
+CONTENT_TRISOUP so makelight never treats it as an occluding surface.
 ====================
 */
 shaderInfo_t *GetCollisionShaderInfo(shaderInfo_t *si)
 {
-    if (si != NULL && (si->contents & CONTENTS_TRANSLUCENT))
-    {
+    if (si != NULL && (si->contents & CONTENTS_TRISOUP))
         return si;
-    }
-    return ShaderInfoForShader("textures/common/_miscmodelclip");
+
+    return CollisionShaderInfoForSource(si);
 }
 
 /*
@@ -658,12 +658,7 @@ bspbrush_t *BrushFromHull(colHull_t *hull, shaderInfo_t *si)
         b->sides[i].planenum = uniquePlanes[i];
         b->sides[i].shaderInfo = si;
         b->sides[i].contents = b->contents;
-
-        /* Allow some surface flags to pass through */
-        int flags = si->surfaceFlags;
-        flags &= ~(SURF_HINT | SURF_POINTLIGHT | SURF_NONSOLID | SURF_LIGHTFILTER | SURF_ALPHASHADOW);
-        flags |= (SURF_NODRAW | SURF_NOLIGHTMAP | SURF_NODLIGHT);
-        b->sides[i].surfaceFlags = flags;
+        b->sides[i].surfaceFlags = si->surfaceFlags;
     }
 
     // Try full-polygon windings from plane intersections first.
@@ -1212,16 +1207,14 @@ static void DecomposeModelCollision(modelInstance_t *inst, entity_t *parent)
         return;
     }
 
-    shaderInfo_t *caulk = ShaderInfoForShader("textures/common/_miscmodelclip");
-
     if (category == MC_OBJECTDETAIL || category == MC_WRAPDETAIL)
     {
-        /* 1. Generate detailed extrusion collision (uses caulk / _miscmodelclip) */
-        bspbrush_t *hulls_extrude = GenerateExtrusionCollision(inst, caulk);
+        /* 1. Generate detailed extrusion collision from the source materials. */
+        bspbrush_t *hulls_extrude = GenerateExtrusionCollision(inst, NULL);
 
         /* 2. Generate convex hull collision (HACD) with playerclip */
         shaderInfo_t *playerclip = ShaderInfoForShader("textures/common/playerclip");
-        bspbrush_t *hulls_object = GenerateHACDCollision(inst, caulk);
+        bspbrush_t *hulls_object = GenerateHACDCollision(inst, NULL);
         ApplyShaderToBrushList(hulls_object, playerclip);
 
         /* 3. Combine both sets of brushes */
@@ -1229,7 +1222,7 @@ static void DecomposeModelCollision(modelInstance_t *inst, entity_t *parent)
     }
     else if (category == MC_OBJECT || category == MC_WRAP)
     {
-        hulls_list = GenerateHACDCollision(inst, caulk);
+        hulls_list = GenerateHACDCollision(inst, NULL);
     }
     else if (category == MC_TERRAIN && inst->hasDominantNormal)
     {
@@ -1237,17 +1230,17 @@ static void DecomposeModelCollision(modelInstance_t *inst, entity_t *parent)
            axis closest to the model's dominant surface direction, so adjacent
            prisms share their edges and side planes stay consistent. Faces
            near-perpendicular to the axis keep the per-face extrusion. */
-        hulls_list = GenerateTerrainExtrusionCollision(inst, caulk, &terrainExceptions);
+        hulls_list = GenerateTerrainExtrusionCollision(inst, NULL, &terrainExceptions);
     }
     else if (category == MC_TERRAIN || category == MC_EXTRUDE)
     {
         /* MC_EXTRUDE, and terrain instances without a usable dominant
            direction, keep the per-face extrusion. */
-        hulls_list = GenerateExtrusionCollision(inst, caulk);
+        hulls_list = GenerateExtrusionCollision(inst, NULL);
     }
     else
     {
-        hulls_list = GenerateHACDCollision(inst, caulk);
+        hulls_list = GenerateHACDCollision(inst, NULL);
     }
 
     /* Category label, extended with the snapped axis and exception count

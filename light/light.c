@@ -1290,7 +1290,8 @@ void BuildLocalSurfaces(void)
         }
 
         // 1.5 Cache patch geometry
-        if (ds->surfaceType == MST_PATCH)
+        if (ds->surfaceType == MST_PATCH &&
+            !(localSurfaces[i].si && (localSurfaces[i].si->contents & CONTENTS_TRISOUP)))
         {
             shaderInfo_t *si = localSurfaces[i].si; // cached base shader
             int ssize = game->defaultSampleSize;

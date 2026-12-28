@@ -80,6 +80,6 @@
   "flareShader": "",
   "haloShader": "halo",
   "customSurfaceParms": [
-    { "name": "nowalljump", "clearSolid": false, "surfaceFlags": 4194304, "contentFlags": 0 }
+    { "name": "nowalljump", "clearSolid": false, "surfaceFlags": 524288, "contentFlags": 0 }
   ]
 }
