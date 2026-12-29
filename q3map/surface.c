@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 mapDrawSurface_t *mapDrawSurfs;
 int numMapDrawSurfs;
 extraSurface_t *drawExtraSurfaces;
+int *mapSurfaceToEmitted;
 
 /*
 =============================================================================
@@ -102,6 +103,8 @@ mapDrawSurface_t *AllocDrawSurf(void)
     ds->vertexAlpha = 1.0f;
     ds->entityNum = -1;
     ds->epairs = NULL;
+    ds->doublesideBack = qfalse;
+    ds->doublesideSource = -1;
 
     return ds;
 }
@@ -1650,8 +1653,14 @@ void EmitPlanarSurf(mapDrawSurface_t *ds)
     out = &drawSurfaces[numDrawSurfaces];
     if (ds->side)
     {
-        ds->side->surfaceNum = numDrawSurfaces;
+        if (!ds->doublesideBack ||
+            ds->doublesideSource < 0 ||
+            mapSurfaceToEmitted[ds->doublesideSource] < 0)
+        {
+            ds->side->surfaceNum = numDrawSurfaces;
+        }
     }
+    mapSurfaceToEmitted[(int)(ds - mapDrawSurfs)] = numDrawSurfaces;
     
     drawExtraSurfaces[numDrawSurfaces].smoothingRadius = ds->smoothingRadius;
     drawExtraSurfaces[numDrawSurfaces].lightValue = ds->lightValue;
@@ -1677,6 +1686,11 @@ void EmitPlanarSurf(mapDrawSurface_t *ds)
     drawExtraSurfaces[numDrawSurfaces].isPlanarDerived = qtrue;
     drawExtraSurfaces[numDrawSurfaces].sampleSize = ds->samplesize;
     snprintf(drawExtraSurfaces[numDrawSurfaces].smoothgroup, sizeof(drawExtraSurfaces[numDrawSurfaces].smoothgroup), "%s", ds->smoothgroup);
+    drawExtraSurfaces[numDrawSurfaces].doublesideBack = ds->doublesideBack;
+    drawExtraSurfaces[numDrawSurfaces].doublesideSource =
+        (ds->doublesideBack && ds->doublesideSource >= 0)
+            ? mapSurfaceToEmitted[ds->doublesideSource]
+            : -1;
 
     numDrawSurfaces++;
 
@@ -1749,6 +1763,7 @@ void EmitPatchSurf(mapDrawSurface_t *ds)
         Error("game->maxMapDrawSurfs");
     }
     out = &drawSurfaces[numDrawSurfaces];
+    mapSurfaceToEmitted[(int)(ds - mapDrawSurfs)] = numDrawSurfaces;
 
     drawExtraSurfaces[numDrawSurfaces].smoothingRadius = ds->smoothingRadius;
     drawExtraSurfaces[numDrawSurfaces].lightValue = ds->lightValue;
@@ -1774,6 +1789,11 @@ void EmitPatchSurf(mapDrawSurface_t *ds)
     drawExtraSurfaces[numDrawSurfaces].isPlanarDerived = ds->isPlanar;
     drawExtraSurfaces[numDrawSurfaces].sampleSize = ds->samplesize;
     snprintf(drawExtraSurfaces[numDrawSurfaces].smoothgroup, sizeof(drawExtraSurfaces[numDrawSurfaces].smoothgroup), "%s", ds->smoothgroup);
+    drawExtraSurfaces[numDrawSurfaces].doublesideBack = ds->doublesideBack;
+    drawExtraSurfaces[numDrawSurfaces].doublesideSource =
+        (ds->doublesideBack && ds->doublesideSource >= 0)
+            ? mapSurfaceToEmitted[ds->doublesideSource]
+            : -1;
 
     numDrawSurfaces++;
 
@@ -1852,6 +1872,7 @@ void EmitFlareSurf(mapDrawSurface_t *ds)
         Error("game->maxMapDrawSurfs");
     }
     out = &drawSurfaces[numDrawSurfaces];
+    mapSurfaceToEmitted[(int)(ds - mapDrawSurfs)] = numDrawSurfaces;
 
     drawExtraSurfaces[numDrawSurfaces].smoothingRadius = ds->smoothingRadius;
     drawExtraSurfaces[numDrawSurfaces].lightValue = ds->lightValue;
@@ -1877,6 +1898,11 @@ void EmitFlareSurf(mapDrawSurface_t *ds)
     drawExtraSurfaces[numDrawSurfaces].isPlanarDerived = ds->isPlanar;
     drawExtraSurfaces[numDrawSurfaces].sampleSize = ds->samplesize;
     snprintf(drawExtraSurfaces[numDrawSurfaces].smoothgroup, sizeof(drawExtraSurfaces[numDrawSurfaces].smoothgroup), "%s", ds->smoothgroup);
+    drawExtraSurfaces[numDrawSurfaces].doublesideBack = ds->doublesideBack;
+    drawExtraSurfaces[numDrawSurfaces].doublesideSource =
+        (ds->doublesideBack && ds->doublesideSource >= 0)
+            ? mapSurfaceToEmitted[ds->doublesideSource]
+            : -1;
 
     numDrawSurfaces++;
 
@@ -1922,6 +1948,7 @@ void EmitModelSurf(mapDrawSurface_t *ds)
         Error("game->maxMapDrawSurfs");
     }
     out = &drawSurfaces[numDrawSurfaces];
+    mapSurfaceToEmitted[(int)(ds - mapDrawSurfs)] = numDrawSurfaces;
 
     drawExtraSurfaces[numDrawSurfaces].smoothingRadius = ds->smoothingRadius;
     drawExtraSurfaces[numDrawSurfaces].lightValue = ds->lightValue;
@@ -1947,6 +1974,11 @@ void EmitModelSurf(mapDrawSurface_t *ds)
     drawExtraSurfaces[numDrawSurfaces].isPlanarDerived = ds->planarDerived || ds->isPlanar;
     drawExtraSurfaces[numDrawSurfaces].sampleSize = ds->samplesize;
     snprintf(drawExtraSurfaces[numDrawSurfaces].smoothgroup, sizeof(drawExtraSurfaces[numDrawSurfaces].smoothgroup), "%s", ds->smoothgroup);
+    drawExtraSurfaces[numDrawSurfaces].doublesideBack = ds->doublesideBack;
+    drawExtraSurfaces[numDrawSurfaces].doublesideSource =
+        (ds->doublesideBack && ds->doublesideSource >= 0)
+            ? mapSurfaceToEmitted[ds->doublesideSource]
+            : -1;
 
     numDrawSurfaces++;
 
@@ -2082,7 +2114,16 @@ void FilterDrawsurfsIntoTree(entity_t *e, tree_t *tree)
         {
             continue;
         }
-        if (ds->isDecal && !ds->miscModel)
+        if (ds->doublesideBack && !ds->patch && !ds->miscModel)
+        {
+            winding_t *w = WindingFromDrawSurf(ds);
+            refs = FilterMapDrawSurfIntoTree_r(w, ds, tree->headnode);
+            if (refs > 0)
+            {
+                EmitPlanarSurf(ds);
+            }
+        }
+        else if (ds->isDecal && !ds->miscModel)
         {
             winding_t *w = WindingFromDrawSurf(ds);
             refs = FilterMapDrawSurfIntoTree_r(w, ds, tree->headnode);

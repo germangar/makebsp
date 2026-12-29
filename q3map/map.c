@@ -1671,6 +1671,12 @@ void LoadMapFile(char *filename)
 
     num_entities = 0;
     numMapDrawSurfs = 0;
+    if (mapSurfaceToEmitted && game)
+    {
+        int i;
+        for (i = 0; i < game->maxMapDrawSurfs; i++)
+            mapSurfaceToEmitted[i] = -1;
+    }
     c_detail = 0;
 
     g_bBrushPrimit = BPRIMIT_UNDEFINED;

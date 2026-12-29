@@ -173,6 +173,13 @@ void BuildPlanarSurfaceIndex(void) {
 					planarInfo_t *p1=&planarSurfaces[s1], *p2=&planarSurfaces[s2];
                     dsurface_t *ds1 = &drawSurfaces[p1->surfaceNum];
                     dsurface_t *ds2 = &drawSurfaces[p2->surfaceNum];
+                    // Never link an original surface with its doubleside reverse copy
+                    // (the patch path below bypasses the planar normal rejection).
+                    if (localSurfaces[p1->surfaceNum].doublesideBack !=
+                        localSurfaces[p2->surfaceNum].doublesideBack)
+                    {
+                        continue;
+                    }
                     if (ds1->surfaceType != MST_PATCH && ds2->surfaceType != MST_PATCH) {
                         float coplanarCos = cos(COPLANAR_TOLERANCE_DEGREES * Q_PI / 180.0f);
                         float dot = DotProduct(p1->normal, p2->normal);
@@ -1924,6 +1931,7 @@ void PostProcessLightmaps(void) {
                     dsurface_t *dsJ = &drawSurfaces[j];
                     if (dsJ->lightmapNum[0] < 0 || dsJ->surfaceType != MST_TRIANGLE_SOUP) continue;
                     if (localSurfaces[j].smoothingRadius <= 0.0f) continue;
+                    if (localSurfaces[j].doublesideBack != localSurfaces[s].doublesideBack) continue;
 
                     if (localSurfaces[j].smoothgroup[0] && !Q_stricmp(localSurfaces[s].smoothgroup, localSurfaces[j].smoothgroup)) {
                         visited[j] = 1;

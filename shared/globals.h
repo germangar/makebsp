@@ -41,6 +41,8 @@ typedef struct {
     float gridMaxAmbient;
     float gridMaxDirect;
     char smoothgroup[32];
+    int doublesideSource;    // emitted index of the original face for reverse copies (-1 if none)
+    qboolean doublesideBack; // compiler-generated reverse copy (receiver-only, absent from Embree)
 } extraSurface_t;
 
 typedef enum { SHADING_MODEL_LAMBERT, SHADING_MODEL_HALFLAMBERT, SHADING_MODEL_QUADRATIC, SHADING_MODEL_DOUBLEQUADRATIC, SHADING_MODEL_UNREAL } shadingModel_t;

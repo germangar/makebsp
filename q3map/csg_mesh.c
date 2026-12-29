@@ -273,9 +273,6 @@ void PerformMeshDecimation(int startInst, int endInst)
                 totalTris += mm->numIndices / 3;
         }
 
-        _printf("DEBUG misc_model '%s' has %d totalTris (maxtriangles=%d)\n",
-                inst->modelName, totalTris, inst->maxtriangles);
-
         if (totalTris <= inst->maxtriangles)
             continue;
 

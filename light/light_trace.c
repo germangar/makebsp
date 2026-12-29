@@ -77,6 +77,14 @@ void InitTracingGeometry(void)
     {
         dsurf = &drawSurfaces[i];
 
+        // Reverse q3map_doubleside copies are lit receivers only; they must never
+        // be traced as shadow/filter geometry. The original face supplies the
+        // single shadow/filter representation for this geometry.
+        if (localSurfaces[i].doublesideBack)
+        {
+            continue;
+        }
+
         // don't make surfaces for transparent objects
         // because we want light to pass through them
         shaderInfo_t *si = localSurfaces[i].si; // cached base shader

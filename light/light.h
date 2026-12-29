@@ -450,6 +450,8 @@ typedef struct
     qboolean castShadows;
     float sampleSize;
     char smoothgroup[32];
+    qboolean doublesideBack; // compiler-generated reverse copy (receiver-only)
+    int doublesideSource;    // emitted index of original face, -1 if none
 } localSurface_t;
 extern localSurface_t *localSurfaces;
 extern qboolean *brushCastsShadow;

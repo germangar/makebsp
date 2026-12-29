@@ -218,6 +218,8 @@ typedef struct drawsurf_s
     char smoothgroup[32];
     int xatlasPrescribedW;  // When > 0, AllocateLightmapForMiscModel uses these directly
     int xatlasPrescribedH;  // instead of computing scale from area3D/areaUV.
+    qboolean doublesideBack; // compiler-generated reverse copy (receiver-only)
+    int doublesideSource;    // mapDrawSurfs index of the original; -1 if none
 } mapDrawSurface_t;
 
 #define MAX_BEVEL_VERTS 256
@@ -248,6 +250,7 @@ void MergeAdjacentTrisoups(entity_t *e);
 void CleanupAllTrisoups(entity_t *e);
 void DecimateAllTrisoups(entity_t *e, qboolean onlyPlanar);
 void GenerateTrisoupUVs(entity_t *e);
+void GenerateDoublesideSurfaces(entity_t *e);
 
 #ifdef DECIMATE_PLANAR_WITH_MESHLIB
 qboolean DecimateSurfaceWithMeshLib(mapDrawSurface_t *ds);
@@ -644,6 +647,7 @@ const char *CategoryString(modelCategory_t cat);
 extern mapDrawSurface_t *mapDrawSurfs;
 extern int numMapDrawSurfs;
 extern extraSurface_t *drawExtraSurfaces;
+extern int *mapSurfaceToEmitted;
 
 mapDrawSurface_t *AllocDrawSurf(void);
 void ResolveSurfaceExtraProperties(mapDrawSurface_t *ds, epair_t *epairs,

@@ -309,6 +309,7 @@ void ProcessWorldModel(void)
     GenerateHalos(e);
 
     GenerateTrisoupUVs(e);
+    GenerateDoublesideSurfaces(e);
 
     // allocate lightmaps for faces and patches
     AllocateLightmaps(e);
@@ -424,6 +425,7 @@ void ProcessSubModel(void)
     MakeEntityDecals(e);
 
     GenerateTrisoupUVs(e);
+    GenerateDoublesideSurfaces(e);
 
     // allocate lightmaps for faces and patches
     AllocateLightmaps(e);
@@ -529,12 +531,15 @@ static void AllocateMapGeometryBuffers(void)
 {
     mapDrawSurfs = malloc(game->maxMapDrawSurfs * sizeof(mapDrawSurface_t));
     drawExtraSurfaces = malloc(game->maxMapDrawSurfs * sizeof(extraSurface_t));
+    mapSurfaceToEmitted = malloc(game->maxMapDrawSurfs * sizeof(int));
     surfaceNeighbors = malloc(game->maxMapDrawSurfs * sizeof(surfaceNeighbor_t*));
     mapplanes = malloc(game->maxMapPlanes * sizeof(plane_t));
     mapIndexedShaders = malloc(game->maxMapBrushSides * sizeof(char[MAX_QPATH]));
-    if (!mapDrawSurfs || !drawExtraSurfaces || !surfaceNeighbors || !mapplanes || !mapIndexedShaders)
+    if (!mapDrawSurfs || !drawExtraSurfaces || !mapSurfaceToEmitted || !surfaceNeighbors || !mapplanes || !mapIndexedShaders)
         Error("Failed to allocate dynamic global surfaces for makebsp. Out of memory.");
     memset(surfaceNeighbors, 0, game->maxMapDrawSurfs * sizeof(surfaceNeighbor_t*));
+    for (int i = 0; i < game->maxMapDrawSurfs; i++)
+        mapSurfaceToEmitted[i] = -1;
 }
 
 /*

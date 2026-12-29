@@ -231,10 +231,6 @@ void AllocateLightmapForMiscModel(mapDrawSurface_t *ds)
     // Target density: 1/ssize^2 luxels per square unit.
     scale = sqrt((area3D / (ssize * ssize)) / areaUV);
 
-    if (ds->patchDerived) {
-        _printf("    [DEBUG] Patch area3D: %f, areaUV: %f -> scale: %f\n", area3D, areaUV, scale);
-    }
-
     // Safeguard against extreme scaling
     if (scale < 0.01)
         scale = 0.01;
@@ -805,7 +801,10 @@ void AllocateLightmapForSurface(mapDrawSurface_t *ds)
 
     ssize = (int)ds->samplesize;
 
-    plane = &mapplanes[ds->side->planenum];
+    {
+        int planenum = ds->side->planenum ^ (ds->doublesideBack ? 1 : 0);
+        plane = &mapplanes[planenum];
+    }
 
     // bound the surface
     ClearBounds(mins, maxs);
@@ -1214,7 +1213,9 @@ void AllocateLightmaps(entity_t *e)
 
         if (!ds->patch && !ds->miscModel && ds->side)
         {
-            VectorCopy(mapplanes[ds->side->planenum].normal, ds->lightmapVecs[2]);
+            int planenum = ds->side->planenum ^ (ds->doublesideBack ? 1 : 0);
+            if (planenum >= 0 && planenum < nummapplanes)
+                VectorCopy(mapplanes[planenum].normal, ds->lightmapVecs[2]);
         }
 
         // search for this shader

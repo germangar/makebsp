@@ -257,6 +257,27 @@ List of additions and modifications made to shader parsing and features compared
 - **q3map_minsmooth <value>**: Enforces a minimum lightmap smooth filter radius. It only acts if the global setting has a smaller smooth value than the requested minimum. Can be overridden by an entity's `smooth` key.
 - **q3map_bevel_convexwidth <value>**: Overrides the width of the beveled strip generated on convex edges for this material.
 - **q3map_bevel_concavewidth <value>**: Overrides the width of the beveled strip generated on concave (inner) joints for this material. Set to 0 to disable concave beveling.
+- **q3map_doubleside**: Bare keyword with no argument (no `1`/`0`). Example (a lightmapped grate, converted from `cull none`):
+  ```shader
+  textures/grates/simplegrid
+  {
+      qer_editorimage textures/grates/simplegrid.png
+      qer_alphafunc gequal 0.5
+      surfaceparm trans
+      surfaceparm nomarks
+      surfaceparm alphashadow
+      //cull none // q3map_doubleside creates a backside now.
+      q3map_doubleside
+      nopicmip
+
+      {
+          material textures/grates/simplegrid.png $blankBumpImage $whiteimage
+          alphaFunc GE128
+          depthWrite
+      }
+  }
+  ```
+  The `material` stage is modulated by the surface lightmap in Warfork/QFusion, so each side receives its own per-side lit lightmap. Opt-in, experimental per-side lighting for transparent, lightmapped single-sided surfaces (typically used with `surfaceparm trans`, `alphashadow`, or `lightfilter`). `makebsp` keeps the original surface and emits a compiler-generated reverse copy with opposite winding/normals, so each side gets an independent lightmap lit from its own normal. Intended for shaders with normal single-sided culling: `cull none` already renders both sides and makes this directive a silent no-op, so remove `cull none` when converting such a shader. Collision geometry is unchanged. Each eligible surface adds one lit draw surface; both `makebsp` and `makelight` must be rebuilt and used as a matched pair because the `.srf` sidecar format changed. The reverse copy is receiver-only and never added to shadow/filter tracing, so alphashadow/lightfilter geometry is not doubled. Generated decals, halos, flares, `q3map_backshader` surfaces, and generated collision helpers are not duplicated. Existing maps are unaffected unless a shader uses the directive.
 
 ### Color Handling
 - **Global Application:** The new color processing pipeline applies globally. It works for shader commands (e.g., `q3map_lightRGB`, `q3map_lightColor`, `q3map_vertexcolor`) as well as entity keys (e.g., `color`, `_color`).

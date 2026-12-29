@@ -65,6 +65,7 @@ typedef struct shaderInfo_s
     qboolean globalTexture; // don't normalize texture repeats
 
     qboolean twoSided;        // cull none
+    qboolean doubleSidedLit;  // q3map_doubleside: emit an opposite lit copy
     qboolean autosprite;      // autosprite shaders will become point lights
                               // instead of area lights
     qboolean lightFilter;     // light rays that cross surfaces of this type

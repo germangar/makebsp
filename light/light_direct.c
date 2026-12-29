@@ -9,6 +9,25 @@
 int *surfaceWorkOrder;
 extern int *texelSurfaceDebug;
 
+/*
+====================
+TraceSelfIndex
+
+Maps a surface's self-trace ignore index to its original emitted face when it
+is a receiver-only q3map_doubleside reverse copy. The original is the sole
+Embree representation of the geometry, so self-hit semantics match a
+single-surface compile.
+====================
+*/
+static int TraceSelfIndex(int surfIdx)
+{
+    int parent;
+    if (!localSurfaces)
+        return surfIdx;
+    parent = localSurfaces[surfIdx].doublesideSource;
+    return (parent >= 0 && parent < numDrawSurfaces) ? parent : surfIdx;
+}
+
 // Ticket wavefront instrumentation (Phase 0 — print/count only; Phase 4:
 // shared with the grid-point families in light_ambient.c, hence non-static).
 // Integer event counts only: updates use #pragma omp atomic, so totals are
@@ -2839,7 +2858,7 @@ void TraceLights(int num)
     // vertex-lit triangle model if no lightmap allocated
     if (ds->surfaceType == MST_TRIANGLE_SOUP && ds->lightmapNum[0] == -1)
     {
-        tw->ignoreSurface = realSurfIndex;
+        tw->ignoreSurface = TraceSelfIndex(realSurfIndex);
         VertexLighting(ds, !si->noVertexShadows, si->forceSunLight, 1.0, localLights, numLocalLights, tw);
         free(localLights);
         free(tw);
@@ -2858,7 +2877,7 @@ void TraceLights(int num)
     if (!novertexlighting && !nodirect)
     {
         // calculate the vertex lighting for gouraud shade mode
-        tw->ignoreSurface = realSurfIndex;
+        tw->ignoreSurface = TraceSelfIndex(realSurfIndex);
         VertexLighting(ds, si->vertexShadows, si->forceSunLight, si->vertexScale,
                        localLights, numLocalLights, tw);
     }
@@ -3225,7 +3244,7 @@ void TraceLights(int num)
                 // consume+fold (TicketConsumeTickets). The old immediate
                 // LightingAtSample call block is fully replaced; the fold
                 // below replicates today's exact VectorAdds.
-                tw->ignoreSurface = realSurfIndex;
+                tw->ignoreSurface = TraceSelfIndex(realSurfIndex);
                 #pragma omp atomic
                 c_ticketGroups++;
 

@@ -257,15 +257,6 @@ static qboolean CookPatchIntoTrisoup(mapDrawSurface_t *ds, float subdivide,
     free(arcS);
     free(arcT);
 
-    // Diagnostic: Print the normal of the first vertex to verify it's not zero
-    if (H >= 1 && W >= 1) {
-        vec3_t *midNormal = &newDs->verts[0].normal;
-        vec3_t *midXyz = &newDs->verts[0].xyz;
-        qprintf("    [DEBUG] Patch Vert 0 XYZ(%f, %f, %f) Normal: %f, %f, %f\n",
-            (*midXyz)[0], (*midXyz)[1], (*midXyz)[2],
-            (*midNormal)[0], (*midNormal)[1], (*midNormal)[2]);
-    }
-
     // 7. Generate triangle indices with the exact Clockwise grid winding
     // that the Q3 engine uses in tr_curve.c for MST_PATCH tristrips.
     newDs->numIndexes = numIndexes;

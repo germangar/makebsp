@@ -1322,6 +1322,7 @@ void BuildLocalSurfaces(void)
     
     int numExtra = 0;
     extraSurface_t *extra = LoadSurfaceExtraFile(mapName, &numExtra);
+    qboolean hasDoublesideMeta = (extra && numExtra == numDrawSurfaces) ? qtrue : qfalse;
     
     // Remember each surface's sidecar castShadows value (-1 = unset) so the
     // Map Shadow Groups pass can preserve per-surface overrides (func_group /
@@ -1497,6 +1498,15 @@ void BuildLocalSurfaces(void)
         // Pass sidecar castShadows (initially defaulting to qtrue before dmodel overrides)
         localSurfaces[i].castShadows = qtrue; 
         sidecarCastShadows[i] = -1;
+        localSurfaces[i].doublesideBack = qfalse;
+        localSurfaces[i].doublesideSource = -1;
+        if (hasDoublesideMeta) {
+            localSurfaces[i].doublesideBack = extra[i].doublesideBack ? qtrue : qfalse;
+            localSurfaces[i].doublesideSource = extra[i].doublesideSource;
+            if (localSurfaces[i].doublesideSource < 0 ||
+                localSurfaces[i].doublesideSource >= numDrawSurfaces)
+                localSurfaces[i].doublesideSource = -1;
+        }
         if (extra && i < numExtra && extra[i].castShadows != -1) {
             sidecarCastShadows[i] = extra[i].castShadows;
             localSurfaces[i].castShadows = extra[i].castShadows ? qtrue : qfalse;

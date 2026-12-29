@@ -650,6 +650,7 @@ static shaderInfo_t *AllocCollisionShaderInfo(unsigned int surfaceFlags,
              COLLISION_SHADER_PREFIX, surfaceFlags, contents);
     si->surfaceFlags = (int)surfaceFlags;
     si->contents = (int)contents;
+    si->doubleSidedLit = qfalse;
     si->width = 64;
     si->height = 64;
     si->averageColor[0] = 255.0f;
@@ -1208,6 +1209,13 @@ static void ParseShaderFile(const char *filename, void *buffer, int size)
             if (!Q_stricmp(token, "q3map_globaltexture"))
             {
                 si->globalTexture = qtrue;
+                continue;
+            }
+
+            // q3map_doubleside
+            if (!Q_stricmp(token, "q3map_doubleside"))
+            {
+                si->doubleSidedLit = qtrue;
                 continue;
             }
 
