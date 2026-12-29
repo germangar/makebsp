@@ -1090,6 +1090,15 @@ int main(int argc, char **argv)
             numthreads = atoi(argv[i + 1]);
             i++;
         }
+        else if (!strcmp(argv[i], "-freethreads"))
+        {
+            if (i + 1 >= argc || argv[i + 1][0] == '-')
+                Error("-freethreads requires a numeric argument");
+            freethreads = atoi(argv[i + 1]);
+            if (freethreads < 0)
+                freethreads = 0;
+            i++;
+        }
         else if (!strcmp(argv[i], "-v"))
         {
             _printf("verbose = true\n");

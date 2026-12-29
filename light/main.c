@@ -571,6 +571,10 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "-threads")) {
             numthreads = atoi(argv[i + 1]);
             i++;
+        } else if (!strcmp(argv[i], "-freethreads")) {
+            freethreads = atoi(argv[++i]);
+            if (freethreads < 0)
+                freethreads = 0;
         } else if (!strcmp(argv[i], "-directonly")) {
             directonly = qtrue;
         } else if (!strcmp(argv[i], "-radiosityonly")) {

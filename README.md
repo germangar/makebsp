@@ -668,6 +668,7 @@ Used to compile a `.map` file into a `.bsp` file.
 - `-leaktest`: Abort immediately if a leak is found.
 - `-v`: Enable verbose output.
 - `-threads <N>`: Manually set the number of worker threads.
+- `-freethreads <N>`: Use all detected logical processors except N of them (minimum 1 thread; e.g. `-freethreads 2` on a 12-thread CPU uses 10 worker threads, leaving headroom for the editor/OS). Ignored when `-threads` is given explicitly.
 - `-fast`: Drop quality for quick development tests (disables edge beveling and ignores `q3map_maxsamplesize`).
 
 **Other Main Switches**

@@ -1271,6 +1271,13 @@ int VisMain(int argc, char **argv)
             numthreads = atoi(argv[i + 1]);
             i++;
         }
+        else if (!strcmp(argv[i], "-freethreads"))
+        {
+            freethreads = atoi(argv[i + 1]);
+            if (freethreads < 0)
+                freethreads = 0;
+            i++;
+        }
         else if (!strcmp(argv[i], "-nopassage"))
         {
             _printf("nopassage = true\n");

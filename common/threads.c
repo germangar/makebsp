@@ -36,6 +36,8 @@ qboolean pacifier;
 
 qboolean threaded;
 
+int freethreads = 0; // -freethreads N: detected thread count minus N (min 1)
+
 int GetThreadWork(void)
 {
     int r;
@@ -180,9 +182,11 @@ void ThreadSetDefault(void)
     if (numthreads == -1) // not set manually
     {
         GetSystemInfo(&info);
-        numthreads = info.dwNumberOfProcessors;
-        if (numthreads < 1 || numthreads > 32)
+        numthreads = (int)info.dwNumberOfProcessors - freethreads;
+        if (numthreads < 1)
             numthreads = 1;
+        if (numthreads > 32)
+            numthreads = 32;
     }
 
     _printf("%i threads\n", numthreads);
@@ -280,12 +284,14 @@ void ThreadSetDefault(void)
     if (numthreads == -1) // not set manually
     {
 #ifdef _SC_NPROCESSORS_ONLN
-        numthreads = sysconf(_SC_NPROCESSORS_ONLN);
+        numthreads = (int)sysconf(_SC_NPROCESSORS_ONLN) - freethreads;
 #else
         numthreads = 4;
 #endif
-        if (numthreads < 1 || numthreads > MAX_THREADS)
+        if (numthreads < 1)
             numthreads = 1;
+        if (numthreads > MAX_THREADS)
+            numthreads = MAX_THREADS;
     }
     _printf("%i threads\n", numthreads);
 }
@@ -397,7 +403,11 @@ abilock_t lck;
 void ThreadSetDefault(void)
 {
     if (numthreads == -1)
-        numthreads = prctl(PR_MAXPPROCS);
+    {
+        numthreads = prctl(PR_MAXPPROCS) - freethreads;
+        if (numthreads < 1)
+            numthreads = 1;
+    }
     _printf("%i threads\n", numthreads);
     usconfig(CONF_INITUSERS, numthreads);
 }

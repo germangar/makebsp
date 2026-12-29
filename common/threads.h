@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "qtypes.h"
 
 extern int numthreads;
+extern int freethreads; // -freethreads N: leave N logical processors unused
 extern long long total_work;
 extern long long completed_work;
 
