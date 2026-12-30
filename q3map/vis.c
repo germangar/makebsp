@@ -94,6 +94,53 @@ narrow the PVS instead of erroring out.
 #define PORTAL_DUPLICATE_EPSILON 0.05
 #define PORTAL_MIN_AREA 0.1
 
+/*
+==================
+CleanPortalWinding
+
+Collapse consecutive near-duplicate points (including wraparound) left
+behind by BSP clipping/portal-file rounding. These edges are far below
+the clipping epsilon and only hurt robustness: PlaneFromWinding uses the
+first three points, so a duplicated corner can produce a noisy plane.
+Surviving .prt portals always have at least three long edges, so this
+never reduces a valid portal below a triangle.
+==================
+*/
+static void CleanPortalWinding(winding_t *w)
+{
+    vec3_t kept[MAX_POINTS_ON_WINDING];
+    vec3_t delta;
+    int i, out = 0;
+
+    for (i = 0; i < w->numpoints; i++)
+    {
+        if (out > 0)
+        {
+            VectorSubtract(w->points[i], kept[out - 1], delta);
+            if (VectorLength(delta) < PORTAL_DUPLICATE_EPSILON)
+                continue;
+        }
+        VectorCopy(w->points[i], kept[out]);
+        out++;
+    }
+
+    // wraparound: union the tail with the first point
+    while (out > 3)
+    {
+        VectorSubtract(kept[out - 1], kept[0], delta);
+        if (VectorLength(delta) >= PORTAL_DUPLICATE_EPSILON)
+            break;
+        out--;
+    }
+
+    if (out < 3)
+        return; // keep the original winding; not a droppable duplicate case
+
+    for (i = 0; i < out; i++)
+        VectorCopy(kept[i], w->points[i]);
+    w->numpoints = out;
+}
+
 static void CheckPortalWinding(int portalnum, winding_t *w, plane_t *plane)
 {
     static int c_warned = 0;
@@ -991,6 +1038,9 @@ void LoadPortals(char *name)
         }
         fscanf(f, "\n");
 
+        // collapse clipping residue before deriving the plane basis
+        CleanPortalWinding(w);
+
         // calc plane
         PlaneFromWinding(w, &plane);
         CheckPortalWinding(i, w, &plane);
@@ -1062,6 +1112,8 @@ void LoadPortals(char *name)
                 w->points[j][k] = v[k];
         }
         fscanf(f, "\n");
+
+        CleanPortalWinding(w);
 
         // calc plane
         PlaneFromWinding(w, &plane);
