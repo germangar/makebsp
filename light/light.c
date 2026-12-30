@@ -2238,7 +2238,11 @@ void LightMain(void)
         const char *value = ValueForKey(&entities[0], "gridsize");
         if (strlen(value))
         {
-            sscanf(value, "%f %f %f", &gridSize[0], &gridSize[1], &gridSize[2]);
+            int s = sscanf(value, "%f %f %f", &gridSize[0], &gridSize[1], &gridSize[2]);
+            if (s == 1)
+            {
+                gridSize[1] = gridSize[2] = gridSize[0];
+            }
             _printf("grid size = {%1.1f, %1.1f, %1.1f}\n", gridSize[0], gridSize[1],
                     gridSize[2]);
         }
