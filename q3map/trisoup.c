@@ -625,7 +625,21 @@ void ParseTrisoupDef(void)
     strcpy(mapIndexedShaders[numMapIndexedShaders], td->texture);
     numMapIndexedShaders++;
 
-    if (!Q_ComposePath(shaderPath, sizeof(shaderPath), "textures", td->texture))
+    /* Resolve the header shader token. Legacy tokens are texture names
+       relative to textures/, but shaders may also live anywhere in the
+       game directory (e.g. model shaders such as
+       models/mapmodels/container-crate/skin). Use the token verbatim when
+       it already carries the textures/ prefix or when a shader exists at
+       that game path (script definition or loose image, via ShaderExists);
+       otherwise prepend textures/. Mirrors the editor's
+       TriSoup_resolveShaderToken in radiant/trisoup.cpp. */
+    if (!Q_strncasecmp(td->texture, "textures/", 9) || ShaderExists(td->texture))
+    {
+        if (strlen(td->texture) >= sizeof(shaderPath))
+            Error("trisoupDef: shader name is too long: %s", td->texture);
+        strcpy(shaderPath, td->texture);
+    }
+    else if (!Q_ComposePath(shaderPath, sizeof(shaderPath), "textures", td->texture))
         Error("trisoupDef: shader name is too long: %s", td->texture);
     td->shaderInfo = ShaderInfoForShader(shaderPath);
 
