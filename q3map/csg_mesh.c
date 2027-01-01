@@ -85,8 +85,8 @@ void PerformMeshCSG(int startInst, int endInst) {
                 continue;
 
             const char *instTargetName = "";
-            if (inst->creator) {
-                instTargetName = ValueForKey(inst->creator, "targetname");
+            if (inst->epairs) {
+                instTargetName = ValueForEpair(inst->epairs, "targetname");
             }
 
             // Fast AABB pre-reject against all operators

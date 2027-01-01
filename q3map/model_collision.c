@@ -1332,6 +1332,38 @@ static void DecomposeModelCollision(modelInstance_t *inst, entity_t *parent)
 
 /*
 ====================
+InstanceBelongsToParent
+
+True when an instance's collision must be created for the given parent model:
+either it was created directly for that parent (parent-owned geometry, e.g.
+trisoupDef), or it is linked to the parent via a shared modelgroup. The
+worldspawn parent owns ungrouped instances; a non-world branch entity without
+a modelgroup owns only creator-tagged instances.
+====================
+*/
+static qboolean InstanceBelongsToParent(const modelInstance_t *inst, const entity_t *parent,
+                                        const char *parentGroup)
+{
+    const char *instGroup;
+
+    if (inst->creator == parent)
+        return qtrue;
+
+    instGroup = ValueForEpair(inst->epairs, "modelgroup");
+    if (!instGroup[0])
+        instGroup = ValueForEpair(inst->epairs, "modelsgroup");
+
+    if (parent == &entities[0])
+        return instGroup[0] == '\0';
+
+    if (!parentGroup[0])
+        return qfalse;
+
+    return Q_stricmp(instGroup, parentGroup) == 0;
+}
+
+/*
+====================
 CreateTriangleModelCollision
 
 Generates collision brushes from model geometry (per-instance pass).
@@ -1353,7 +1385,6 @@ void CreateTriangleModelCollision(entity_t *parent)
     {
         parentGroup = ValueForKey(parent, "modelgroup");
         if (!parentGroup[0]) parentGroup = ValueForKey(parent, "modelsgroup");
-        if (!parentGroup[0]) return; // Non-worldspawn without a modelgroup has no misc_models
     }
 
     // Step 1: Quick check for any solid geometry (optimization)
@@ -1361,13 +1392,8 @@ void CreateTriangleModelCollision(entity_t *parent)
     {
         inst = &modelInstances[i];
 
-        const char *instGroup = ValueForKey(inst->creator, "modelgroup");
-        if (!instGroup[0]) instGroup = ValueForKey(inst->creator, "modelsgroup");
-
-        if (Q_stricmp(instGroup, parentGroup))
-        {
+        if (!InstanceBelongsToParent(inst, parent, parentGroup))
             continue;
-        }
 
         for (int j = 0; j < inst->numDrawSurfs; j++)
         {
@@ -1399,13 +1425,8 @@ void CreateTriangleModelCollision(entity_t *parent)
     {
         inst = &modelInstances[i];
 
-        const char *instGroup = ValueForKey(inst->creator, "modelgroup");
-        if (!instGroup[0]) instGroup = ValueForKey(inst->creator, "modelsgroup");
-
-        if (Q_stricmp(instGroup, parentGroup))
-        {
+        if (!InstanceBelongsToParent(inst, parent, parentGroup))
             continue;
-        }
 
         // Category first: the explicit override and the auto heuristics are
         // decidable from drawSurfs alone. Heal+decimate (MeshLib) only the
@@ -1426,13 +1447,8 @@ void CreateTriangleModelCollision(entity_t *parent)
     {
         inst = &modelInstances[i];
 
-        const char *instGroup = ValueForKey(inst->creator, "modelgroup");
-        if (!instGroup[0]) instGroup = ValueForKey(inst->creator, "modelsgroup");
-
-        if (Q_stricmp(instGroup, parentGroup))
-        {
+        if (!InstanceBelongsToParent(inst, parent, parentGroup))
             continue;
-        }
 
         if (inst->category != MC_NONE)
         {

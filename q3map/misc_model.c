@@ -886,15 +886,16 @@ ResolveMiscModelSurfaceProperties
 Reads entity keys and applies them to the generated draw surface.
 ====================
 */
-static void ResolveMiscModelSurfaceProperties(mapDrawSurface_t *ds, entity_t *entity, modelInstance_t *inst)
+static void ResolveMiscModelSurfaceProperties(mapDrawSurface_t *ds, epair_t *epairs,
+                                              qboolean fromWorldspawn, modelInstance_t *inst)
 {
-    // Borrowed reference: misc_model entities are never discarded during the
-    // compile, so this stays valid for every later surface stage. It makes
-    // the chunk surfaces carry the same epairs the resolved fields came from.
-    ds->epairs = entity->epairs;
-    strncpy(ds->decalgroup, ValueForKey(entity, "decalgroup"), sizeof(ds->decalgroup) - 1);
+    // Borrowed reference: the instance's epair list stays valid for the whole
+    // compile (misc_model entity epairs or transferred trisoupDef container
+    // epair copy), so later surface stages can read the same keys.
+    ds->epairs = epairs;
+    strncpy(ds->decalgroup, ValueForEpair(epairs, "decalgroup"), sizeof(ds->decalgroup) - 1);
 
-    ResolveSurfaceExtraProperties(ds, entity->epairs, entity == &entities[0]);
+    ResolveSurfaceExtraProperties(ds, epairs, fromWorldspawn);
 
     // Resolve sample size hierarchy
     // NOTE: samplesize clamping here intentionally differs from surface.c. 
@@ -906,8 +907,8 @@ static void ResolveMiscModelSurfaceProperties(mapDrawSurface_t *ds, entity_t *en
         ds->samplesize = ds->shaderInfo->lightmapSampleSize;
     }
 
-    const char *ssizeStr = ValueForKey(entity, "samplesize");
-    if (!ssizeStr[0]) ssizeStr = ValueForKey(entity, "lightmapsamplesize");
+    const char *ssizeStr = ValueForEpair(epairs, "samplesize");
+    if (!ssizeStr[0]) ssizeStr = ValueForEpair(epairs, "lightmapsamplesize");
     if (ssizeStr[0])
     {
         float ent_sample = atof(ssizeStr);
@@ -1075,6 +1076,8 @@ void LoadTriangleModels(entity_t *eparent, int *outStartInst, int *outEndInst)
             strncpy(inst->modelName, model, MAX_QPATH - 1);
             inst->modelName[MAX_QPATH - 1] = '\0';
             inst->creator = entity;
+            inst->epairs = entity->epairs;
+            inst->fromWorldspawn = (entity == &entities[0]);
 
             inst->lightmapScale = 1.0f;
             const char *ent_scale_str = ValueForKey(entity, "lightmapscale");
@@ -1337,10 +1340,9 @@ void IntegrateTriangleModels(int startInst, int endInst, entity_t *eparent)
 
     for (int i = startInst; i < endInst; i++) {
         modelInstance_t *inst = &modelInstances[i];
-        entity_t *entity = inst->creator;
 
         int entForceUVGen = forceUVGen;
-        const char *forceuv_str = ValueForKey(entity, "forceuvgen");
+        const char *forceuv_str = ValueForEpair(inst->epairs, "forceuvgen");
         if (forceuv_str[0])
             entForceUVGen = atoi(forceuv_str);
 
@@ -1447,7 +1449,7 @@ void IntegrateTriangleModels(int startInst, int endInst, entity_t *eparent)
                 ds->lightmapNum = -1;
                 ds->fogNum = -1;
 
-                ResolveMiscModelSurfaceProperties(ds, entity, inst);
+                ResolveMiscModelSurfaceProperties(ds, inst->epairs, inst->fromWorldspawn, inst);
 
                 for (int v = 0; v < mm->numVerts; v++)
                     vMap[v] = -1;

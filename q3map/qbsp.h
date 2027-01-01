@@ -587,7 +587,12 @@ typedef struct modelInstance_s
     char modelName[MAX_QPATH];
     int numDrawSurfs;
     mapDrawSurface_t **drawSurfs; // References to surfaces created for this instance
-    entity_t *creator;            // Reference to the entity that created this instance
+    entity_t *creator;            // Reference to the entity that created this instance (identity only)
+    // Borrowed epair list this instance's metadata is resolved from:
+    // misc_model -> entity->epairs; trisoupDef -> container epair copy.
+    // Must stay valid for the whole compile (ds->epairs borrows it too).
+    epair_t *epairs;
+    qboolean fromWorldspawn;      // qtrue when epairs are authored worldspawn keys
     float lightmapScale;
     float triangle_density;
     modelCategory_t category;
