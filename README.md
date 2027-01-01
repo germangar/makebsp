@@ -21,6 +21,7 @@ Makebsp is a high-performance idTech 3 BSP compiler modernization based on the o
     - [12. Automatic Light Halos](#12-automatic-light-halos)
     - [13. Expanded Decal & Text Projection Pipeline](#13-expanded-decal--text-projection-pipeline)
     - [14. Prefab Import (misc_prefab)](#14-prefab-import-misc_prefab)
+    - [15. TrisoupDef Primitives](#15-trisoupdef-primitives)
 - [🛠 Recommended Workflow](#-recommended-workflow)
 - [⚙️ Game Profiles (makebspdata)](#-game-profiles-makebspdata)
 - [🎨 Shader Modifications](#-shader-modifications)
@@ -164,6 +165,14 @@ Prefab `.map` files can be placed directly in the host map and are expanded into
 - **Instance Isolation:** Target names are namespaced per instance, so repeated placements never collide with the host map or with each other..
 - **Prefab-Level Modifiers:** The `nosolid` and `forcedetail` keys apply non solid and/or detail behavior to the whole instance, and the `vertexcolor` key tints every vertexcolor-capable entity inside the prefab.
 - **Supported Content:** `func_group`, `func_trisoup`, `func_light`, `func_trim`, `_decal`, `misc_model`, `misc_decal`, `misc_text_decal`, `target_position`, `info_notnull`, and `light`/`lightJunior`.
+
+### 15. TrisoupDef Primitives
+Makebsp parses the native `trisoupDef` primitive authored by MakeRadiant: an OBJ-flavoured polygon mesh stored inside a map entity, with exact polygon loops, quad diagonal choices, per-corner UVs and normals, and an authored collision type ([format specification](https://github.com/TeamForbiddenLLC/netradiant-custom-warfork/blob/master/docs/extended-map-specs/trisoupDef.md)).
+- **Model Pipeline Integration:** Each `trisoupDef` is converted at model-load time into a `misc_model` instance, reusing the normal triangle-soup integration, collision generation and surface emission paths unchanged. Authored trisoups are never decimated.
+- **Tessellation:** Polygon faces are fan-tessellated using the authored quad diagonal and any per-triangle winding overrides from the extension lines; zero-area triangles are skipped.
+- **Authored UVs and Normals:** Per-corner `vt` values are used as stored (`(0,0)` when a face has no UVs). Per-corner `vn` normals are normalized and copied to the output vertices when present; faces without authored normals get a flat normal derived from the triangle winding.
+- **Collision Type:** The header `collisionType` (0=None, 1=Object, 2=Wrap, 3=Terrain, 4=Extrude, 5=ObjectDetail, 6=WrapDetail) is applied as an explicit override, so `None` suppresses collision and out-of-range values fall back to Extrude with a warning. Entity-level `nosolid`/`collisiontype` keys still override the header, exactly like `misc_model`.
+- **Entity Origin:** Vertex positions are origin-adjusted like brushes and patches (the entity `origin` is subtracted), so `trisoupDef` primitives work inside moving entities such as `func_mover`.
 
 ---
 
