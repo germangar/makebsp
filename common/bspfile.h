@@ -115,6 +115,7 @@ typedef struct
     vec3_t origin;
     struct bspbrush_s *brushes;
     struct parseMesh_s *patches;
+    struct parseTrisoup_s *trisoups;
     int firstDrawSurf;
     epair_t *epairs;
 } entity_t;

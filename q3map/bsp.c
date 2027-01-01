@@ -108,11 +108,14 @@ void ProcessWorldModel(void)
     // check for patches with adjacent edges that need to LOD together
     PatchMapDrawSurfs(e);
 
-    // loading pass for misc_models (bakes transformations)
-    int startInst, endInst;
-    LoadTriangleModels(&entities[0], &startInst, &endInst);
-    PerformMeshCSG(startInst, endInst);
-    PerformMeshDecimation(startInst, endInst);
+    // loading pass for misc_models (bakes transformations). func_trim and
+    // decimation only see the misc_model range; trisoupDef instances are
+    // appended afterwards and go straight into integration.
+    int startInst, midInst, endInst;
+    LoadTriangleModels(&entities[0], &startInst, &midInst);
+    PerformMeshCSG(startInst, midInst);
+    PerformMeshDecimation(startInst, midInst);
+    LoadTrisoupDefModels(&entities[0], &endInst);
     IntegrateTriangleModels(startInst, endInst, &entities[0]);
 
     // build an initial bsp tree using all of the sides
@@ -337,10 +340,11 @@ void ProcessSubModel(void)
     e = &entities[entity_num];
     e->firstDrawSurf = numMapDrawSurfs;
 
-    int startInst, endInst;
-    LoadTriangleModels(e, &startInst, &endInst);
-    PerformMeshCSG(startInst, endInst);
-    PerformMeshDecimation(startInst, endInst);
+    int startInst, midInst, endInst;
+    LoadTriangleModels(e, &startInst, &midInst);
+    PerformMeshCSG(startInst, midInst);
+    PerformMeshDecimation(startInst, midInst);
+    LoadTrisoupDefModels(e, &endInst);
     IntegrateTriangleModels(startInst, endInst, e);
 
     PatchMapDrawSurfs(e);
@@ -456,7 +460,7 @@ void ProcessModels(void)
     {
         entity = &entities[entity_num];
 
-        if (!entity->brushes && !entity->patches)
+        if (!entity->brushes && !entity->patches && !entity->trisoups)
         {
             continue;
         }

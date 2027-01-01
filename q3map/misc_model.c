@@ -987,7 +987,7 @@ void LoadTriangleModels(entity_t *eparent, int *outStartInst, int *outEndInst)
             if (other == eparent) continue;
             
             // Only check other brushmodels (entities with brushes or patches)
-            if (!other->brushes && !other->patches) continue;
+            if (!other->brushes && !other->patches && !other->trisoups) continue;
 
             const char *otherGroup = ValueForKey(other, "modelgroup");
             if (!otherGroup[0])

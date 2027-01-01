@@ -43,6 +43,7 @@ void ParseFromMemory (char *buffer, int size, const char *name, qboolean freeOnE
 qboolean GetToken (qboolean crossline);
 void UnGetToken (void);
 qboolean TokenAvailable (void);
+void SetScriptSpecialComments (qboolean enable);
 
 void MatchToken( char *match );
 

@@ -433,6 +433,8 @@ static void PrefabFreeGeometry(entity_t *e)
         FreeParseMesh(pm);
     }
     e->patches = NULL;
+    FreeParseTrisoupList(e->trisoups);
+    e->trisoups = NULL;
 }
 
 static void PrefabDiscardEntity(entity_t *e)
@@ -956,6 +958,37 @@ static void PrefabTransformPatchList(parseMesh_t *pm, const float l[3][3],
     }
 }
 
+static void PrefabTransformTrisoupList(parseTrisoup_t *td, const float l[3][3],
+                                       float s, const vec3_t tEnt)
+{
+    for (; td; td = td->next)
+    {
+        int i;
+        for (i = 0; i < td->numVerts; i++)
+        {
+            vec3_t p, r;
+            VectorCopy(td->verts[i], p);
+            PrefabRotateVector(l, p, r);
+            VectorScale(r, s, r);
+            VectorAdd(r, tEnt, td->verts[i]);
+        }
+        for (i = 0; i < td->numNormals; i++)
+        {
+            vec3_t n, rn;
+            VectorCopy(td->normals[i], n);
+            PrefabRotateVector(l, n, rn);
+            if (VectorNormalize(rn, rn) == 0.0f)
+            {
+                VectorCopy(n, td->normals[i]);
+            }
+            else
+            {
+                VectorCopy(rn, td->normals[i]);
+            }
+        }
+    }
+}
+
 static qboolean PrefabTransformBrush(bspbrush_t *b, const float l[3][3],
                                      float s, const vec3_t tEnt)
 {
@@ -1082,6 +1115,7 @@ static void PrefabRefreshGeometryEpairs(entity_t *e)
 {
     bspbrush_t *b;
     parseMesh_t *pm;
+    parseTrisoup_t *td;
 
     for (b = e->brushes; b; b = b->next)
     {
@@ -1092,6 +1126,11 @@ static void PrefabRefreshGeometryEpairs(entity_t *e)
     {
         FreeEpairs(pm->epairs);
         pm->epairs = CopyEpairs(e->epairs);
+    }
+    for (td = e->trisoups; td; td = td->next)
+    {
+        FreeEpairs(td->epairs);
+        td->epairs = CopyEpairs(e->epairs);
     }
 }
 
@@ -1114,6 +1153,7 @@ static void PrefabTransformBrushEntity(entity_t *ent, const char *classname,
 
     PrefabTransformBrushes(ent, lScale, t->scale, tEnt);
     PrefabTransformPatchList(ent->patches, lScale, t->scale, tEnt);
+    PrefabTransformTrisoupList(ent->trisoups, lScale, t->scale, tEnt);
 
     VectorCopy(tEnt, ent->origin);
     if (hadOrigin)
@@ -1489,6 +1529,7 @@ static qboolean PrefabParseInstance(int prefabStart, const char *sourcePath,
 
     snprintf(prefabCurrentSource, sizeof(prefabCurrentSource), "%s", sourcePath);
     prefabParseActive = qtrue;
+    SetScriptSpecialComments(qfalse);
     g_bBrushPrimit = BPRIMIT_UNDEFINED;
     ParseFromMemory(buf, len, sourcePath, qfalse);
     scriptline = 1;
@@ -1507,6 +1548,7 @@ static qboolean PrefabParseInstance(int prefabStart, const char *sourcePath,
 
     fatal_error_jmp = savedJmp;
     prefabParseActive = qfalse;
+    SetScriptSpecialComments(qfalse);
 
     *outEnd = num_entities;
     if (failed)
@@ -1604,8 +1646,9 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
             VectorAdd(ro, outer.origin, tEnt);
             PrefabTransformBrushes(ent, outer.r, outer.scale, tEnt);
             PrefabTransformPatchList(ent->patches, outer.r, outer.scale, tEnt);
+            PrefabTransformTrisoupList(ent->trisoups, outer.r, outer.scale, tEnt);
 
-            if (!ent->brushes && !ent->patches)
+            if (!ent->brushes && !ent->patches && !ent->trisoups)
             {
                 // No content left; discard the worldspawn entity and keys.
                 FreeEpairs(ent->epairs);
@@ -1685,7 +1728,7 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
         {
             // Lights are point entities; geometry on one is malformed and
             // would not be transformed by the light path.
-            if (ent->brushes || ent->patches)
+            if (ent->brushes || ent->patches || ent->trisoups)
             {
                 _printf("WARNING: prefab '%s': skipping %s with geometry\n", resolved, cn);
                 PrefabDiscardEntity(ent);
@@ -1733,7 +1776,7 @@ static void PrefabExpandOne(const entity_t *hostPrefab, const char *sourcePath,
         }
 
         PrefabRefreshGeometryEpairs(ent);
-        if (ent->brushes || ent->patches)
+        if (ent->brushes || ent->patches || ent->trisoups)
             *importedBrushes = qtrue;
         instanceContent = qtrue;
     }
@@ -1850,7 +1893,7 @@ void ExpandPrefabs(const char *mapFilename)
 
         // Consume host misc_prefab slot.
         hostRemove[idx] = qtrue;
-        if (entities[idx].brushes || entities[idx].patches)
+        if (entities[idx].brushes || entities[idx].patches || entities[idx].trisoups)
         {
             _printf("WARNING: host misc_prefab has child geometry; dropping it\n");
         }
@@ -1884,10 +1927,13 @@ void ExpandPrefabs(const char *mapFilename)
     {
         bspbrush_t *b;
         parseMesh_t *pm;
+        parseTrisoup_t *td;
         for (b = entities[i].brushes; b; b = b->next)
             b->entitynum = i;
         for (pm = entities[i].patches; pm; pm = pm->next)
             pm->entitynum = i;
+        for (td = entities[i].trisoups; td; td = td->next)
+            td->entitynum = i;
     }
 
     g_bBrushPrimit = (hostFormat == BPRIMIT_UNDEFINED && importedBrushes)

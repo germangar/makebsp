@@ -62,6 +62,51 @@ typedef struct parseMesh_s
     epair_t *epairs; // Decoupled local properties
 } parseMesh_t;
 
+// trisoupDef extension metadata (uv_mode values; parsed/validated/round-tripped
+// but the compiler generates its lightmap UVs via xatlas like misc_model).
+typedef enum
+{
+    TRISOUP_UVMODE_UNSET = 0,
+    TRISOUP_UVMODE_PLANAR_FACE,
+    TRISOUP_UVMODE_PLANAR_AXIS,
+    TRISOUP_UVMODE_ATLAS,
+    TRISOUP_UVMODE_CUSTOM
+} trisoupUVMode_t;
+
+typedef struct trisoupFace_s
+{
+    int numCorners;          // polygon corners (>= 3)
+    int *v;                  // zero-based position indices per corner
+    int *vt;                 // zero-based UV indices per corner; NULL if face has no UVs
+    int *vn;                 // zero-based normal indices per corner; NULL if face has no normals
+    int diagonal;            // 0 = corners 1-3, 1 = corners 2-4 (quads only)
+    unsigned char *reversed; // per derived fan triangle winding override; NULL if absent
+    int numReversed;
+    int uvMode;              // trisoupUVMode_t
+    int uvAxis;              // 0..2
+    float uvScaleU, uvScaleV;
+} trisoupFace_t;
+
+typedef struct parseTrisoup_s
+{
+    struct parseTrisoup_s *next;
+    char texture[MAX_QPATH]; // raw header shader token (for map export)
+    shaderInfo_t *shaderInfo;
+    int contents;            // header contents token (only CONTENTS_DETAIL honoured)
+    int surfaceFlags;        // header surfaceFlags token (reserved)
+    int collisionType;       // header collisionType token: modelCategory_t 0..6
+    int entitynum;           // original entity index
+    epair_t *epairs;         // decoupled epair copy (owned by container until load)
+    float (*verts)[3];
+    int numVerts;
+    float (*uvs)[2];
+    int numUVs;
+    float (*normals)[3];     // normalized explicit vn list
+    int numNormals;
+    trisoupFace_t *faces;
+    int numFaces;
+} parseTrisoup_t;
+
 typedef struct bspface_s
 {
     struct bspface_s *next;
@@ -627,6 +672,13 @@ void PerformMeshDecimation(int startInst, int endInst);
 void FreeFuncTrimOperators(void);
 void IntegrateTriangleModels(int startInst, int endInst, entity_t *eparent);
 void AddTriangleModels(tree_t *tree);
+
+// trisoup.c
+void ParseTrisoupDef(void);
+void FreeParseTrisoup(parseTrisoup_t *td);
+void FreeParseTrisoupList(parseTrisoup_t *list);
+void AdjustTrisoupDefsForOrigin(entity_t *ent);
+void LoadTrisoupDefModels(entity_t *eparent, int *outEndInst);
 
 #define MAX_MODEL_INSTANCES 1024
 extern modelInstance_t modelInstances[MAX_MODEL_INSTANCES];

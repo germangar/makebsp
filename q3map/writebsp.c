@@ -247,7 +247,7 @@ void SetModelNumbers (void)
 
 	models = 1;
 	for ( i=1 ; i<num_entities ; i++ ) {
-		if ( entities[i].brushes || entities[i].patches ) {
+		if ( entities[i].brushes || entities[i].patches || entities[i].trisoups ) {
 			snprintf ( value, sizeof(value), "*%i", models );
 			models++;
 			SetKeyValue (&entities[i], "model", value);

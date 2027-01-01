@@ -160,12 +160,151 @@ static void WritePatch(FILE *f, parseMesh_t *p)
     fprintf(f, ")\n}\n}\n");
 }
 
+static void WriteTrisoupFloat(FILE *f, float v)
+{
+    if (v == 0.0f)
+        fprintf(f, "0");
+    else
+        fprintf(f, "%.9g", (double)v);
+}
+
+static const char *TrisoupUVModeName(int mode)
+{
+    switch (mode)
+    {
+    case TRISOUP_UVMODE_PLANAR_FACE: return "planar_face";
+    case TRISOUP_UVMODE_PLANAR_AXIS: return "planar_axis";
+    case TRISOUP_UVMODE_ATLAS: return "atlas";
+    case TRISOUP_UVMODE_CUSTOM: return "custom";
+    case TRISOUP_UVMODE_UNSET:
+    default: return "unset";
+    }
+}
+
+static void WriteTrisoup(FILE *f, parseTrisoup_t *td)
+{
+    int i, j;
+    qboolean anyExt = qfalse;
+    const char *shader = td->texture[0] ? td->texture : "NULL";
+
+    fprintf(f, "{\ntrisoupDef\n{\n");
+    fprintf(f, "%s %d %d %d\n", shader, td->contents, td->surfaceFlags, td->collisionType);
+    fprintf(f, "//@$& trisoupDef 1\n");
+    fprintf(f, "o trisoup\n");
+    fprintf(f, "usemtl %s\n", shader);
+
+    for (i = 0; i < td->numVerts; i++)
+    {
+        fprintf(f, "v ");
+        WriteTrisoupFloat(f, td->verts[i][0]);
+        fprintf(f, " ");
+        WriteTrisoupFloat(f, td->verts[i][1]);
+        fprintf(f, " ");
+        WriteTrisoupFloat(f, td->verts[i][2]);
+        fprintf(f, "\n");
+    }
+    for (i = 0; i < td->numUVs; i++)
+    {
+        fprintf(f, "vt ");
+        WriteTrisoupFloat(f, td->uvs[i][0]);
+        fprintf(f, " ");
+        WriteTrisoupFloat(f, td->uvs[i][1]);
+        fprintf(f, "\n");
+    }
+    for (i = 0; i < td->numNormals; i++)
+    {
+        fprintf(f, "vn ");
+        WriteTrisoupFloat(f, td->normals[i][0]);
+        fprintf(f, " ");
+        WriteTrisoupFloat(f, td->normals[i][1]);
+        fprintf(f, " ");
+        WriteTrisoupFloat(f, td->normals[i][2]);
+        fprintf(f, "\n");
+    }
+
+    for (i = 0; i < td->numFaces; i++)
+    {
+        trisoupFace_t *face = &td->faces[i];
+        fprintf(f, "f");
+        for (j = 0; j < face->numCorners; j++)
+        {
+            fprintf(f, " %d", face->v[j] + 1);
+            if (face->vt && face->vn)
+                fprintf(f, "/%d/%d", face->vt[j] + 1, face->vn[j] + 1);
+            else if (face->vt)
+                fprintf(f, "/%d", face->vt[j] + 1);
+            else if (face->vn)
+                fprintf(f, "//%d", face->vn[j] + 1);
+        }
+        fprintf(f, "\n");
+    }
+
+    for (i = 0; i < td->numFaces; i++)
+    {
+        trisoupFace_t *face = &td->faces[i];
+        if (face->diagonal != 0 ||
+            face->uvMode != TRISOUP_UVMODE_UNSET ||
+            face->uvAxis != 0 ||
+            face->uvScaleU != 1.0f || face->uvScaleV != 1.0f ||
+            (face->reversed && face->numReversed > 0))
+        {
+            anyExt = qtrue;
+            break;
+        }
+    }
+
+    if (anyExt)
+    {
+        fprintf(f, "// trisoupDef expansion (not part of OBJ: per-face diagonal, winding overrides, UV metadata)\n");
+        for (i = 0; i < td->numFaces; i++)
+        {
+            trisoupFace_t *face = &td->faces[i];
+            if (face->diagonal == 0 &&
+                face->uvMode == TRISOUP_UVMODE_UNSET &&
+                face->uvAxis == 0 &&
+                face->uvScaleU == 1.0f && face->uvScaleV == 1.0f &&
+                !(face->reversed && face->numReversed > 0))
+            {
+                continue;
+            }
+            fprintf(f, "//@$& trisoup-face %d", i + 1);
+            if (face->diagonal != 0 && face->numCorners == 4)
+                fprintf(f, " diagonal=%d", face->diagonal);
+            if (face->uvMode != TRISOUP_UVMODE_UNSET)
+                fprintf(f, " uv_mode=%s", TrisoupUVModeName(face->uvMode));
+            if (face->uvMode == TRISOUP_UVMODE_PLANAR_AXIS && face->uvAxis != 0)
+                fprintf(f, " uv_axis=%d", face->uvAxis);
+            if (face->uvScaleU != 1.0f || face->uvScaleV != 1.0f)
+            {
+                fprintf(f, " uv_scale=");
+                WriteTrisoupFloat(f, face->uvScaleU);
+                fprintf(f, ",");
+                WriteTrisoupFloat(f, face->uvScaleV);
+            }
+            if (face->reversed && face->numReversed > 0)
+            {
+                fprintf(f, " reversed=");
+                for (j = 0; j < face->numReversed; j++)
+                {
+                    if (j)
+                        fprintf(f, ",");
+                    fprintf(f, "%d", face->reversed[j] ? 1 : 0);
+                }
+            }
+            fprintf(f, "\n");
+        }
+    }
+
+    fprintf(f, "}\n}\n");
+}
+
 void ExportMapAsBrushPrimitives(const char *filename)
 {
     FILE *f;
     int i;
     bspbrush_t *b;
     parseMesh_t *p;
+    parseTrisoup_t *td;
     epair_t *ep;
 
     _printf("--- ExportMapAsBrushPrimitives: writing %s ---\n", filename);
@@ -200,6 +339,11 @@ void ExportMapAsBrushPrimitives(const char *filename)
         for (p = ent->patches; p; p = p->next)
         {
             WritePatch(f, p);
+        }
+
+        for (td = ent->trisoups; td; td = td->next)
+        {
+            WriteTrisoup(f, td);
         }
 
         fprintf(f, "}\n");

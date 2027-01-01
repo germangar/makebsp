@@ -1155,6 +1155,18 @@ void MoveBrushesToWorld(entity_t *mapent)
 
         mapent->patches = NULL;
     }
+
+    // move trisoupDefs
+    if (mapent->trisoups)
+    {
+        parseTrisoup_t *td;
+        for (td = mapent->trisoups; td->next; td = td->next)
+        {
+        }
+        td->next = entities[0].trisoups;
+        entities[0].trisoups = mapent->trisoups;
+        mapent->trisoups = NULL;
+    }
 }
 
 /*
@@ -1189,6 +1201,8 @@ void AdjustBrushesForOrigin(entity_t *ent)
             VectorSubtract(p->mesh.verts[i].xyz, ent->origin, p->mesh.verts[i].xyz);
         }
     }
+
+    AdjustTrisoupDefsForOrigin(ent);
 }
 
 /*
@@ -1389,6 +1403,10 @@ qboolean ParseMapEntity(void)
                 else
                     ParseTerrain();
             }
+            else if (!strcmp(token, "trisoupDef"))
+            {
+                ParseTrisoupDef();
+            }
             else if (!strcmp(token, "brushDef"))
             {
                 if (g_bBrushPrimit == BPRIMIT_OLDBRUSHES)
@@ -1436,6 +1454,11 @@ qboolean ParseMapEntity(void)
     for (parseMesh_t *pm = mapent->patches; pm; pm = pm->next)
     {
         pm->epairs = CopyEpairs(mapent->epairs);
+    }
+    for (parseTrisoup_t *td = mapent->trisoups; td; td = td->next)
+    {
+        td->epairs = CopyEpairs(mapent->epairs);
+        td->entitynum = num_entities - 1;
     }
 
     // func_trisoup / func_group / func_light "nosolid"/"nonsolid"/

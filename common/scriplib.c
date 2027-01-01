@@ -49,6 +49,12 @@ int scriptline;
 char token[MAXTOKEN];
 qboolean endofscript;
 qboolean tokenready; // only qtrue if UnGetToken was just called
+static qboolean scriptSpecialComments; // parse //@$& lines as data instead of comments
+
+void SetScriptSpecialComments(qboolean enable)
+{
+    scriptSpecialComments = enable;
+}
 
 /*
 ==============
@@ -207,6 +213,16 @@ skipspace:
     // // comments
     if (script->script_p + 1 < script->end_p && script->script_p[0] == '/' && script->script_p[1] == '/')
     {
+        // Trisoup-specific cheat comments (//@$& ...) are exposed as ordinary
+        // tokens only while a trisoupDef body is being parsed.
+        if (scriptSpecialComments && crossline &&
+            (size_t)(script->end_p - script->script_p) >= 5 &&
+            script->script_p[2] == '@' && script->script_p[3] == '$' && script->script_p[4] == '&')
+        {
+            script->script_p += 5;
+            goto skipspace;
+        }
+
         if (!crossline)
             Error("In file %s: Line %i is incomplete (hit // comment)", script->filename, scriptline);
         
